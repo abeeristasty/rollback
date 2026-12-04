@@ -74,7 +74,7 @@ def vehicle_summary(v, year: int, year_trips: list) -> dict:
 
     warnings = []
     if total is None:
-        warnings.append(f"Add this vehicle's odometer on Jan 1 and Dec 31, {year} (Vehicles page). "
+        warnings.append(f"Add this vehicle's odometer on Jan 1 and Dec 31, {year} (Fleet page). "
                         "The IRS asks for total miles for the year, and personal miles are worked out from it.")
     elif total < business + commuting:
         warnings.append(f"Odometer readings give {total:,} total miles, but logged business and commuting "

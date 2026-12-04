@@ -1,0 +1,8 @@
+{% extends "login.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% block card %}
+  <p style="font-size:3rem;font-weight:780;letter-spacing:-0.05em;margin:0">{{ code }}</p>
+  <h1>{{ "Page not found" if code == 404 else "Something broke" }}</h1>
+  <p class="sub">{{ message }}</p>
+  <a href="{{ url_for('dashboard') }}"><button type="button">Go to the dashboard</button></a>
+{% endblock %}

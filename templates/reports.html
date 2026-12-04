@@ -1,79 +1,111 @@
 {% extends "base.html" %}
 {% block title %}IRS reports{% endblock %}
+{% block head %}
+<style>
+  .ai { background: var(--ink); color: #fff; border-radius: 18px; padding: 1.4rem 1.5rem; display: grid; grid-template-columns: 1.3fr 1fr; gap: 1.5rem; align-items: center; }
+  @media (max-width: 860px) { .ai { grid-template-columns: 1fr; } }
+  .ai h2 { margin: 0 0 0.4rem; font-size: 1.25rem; color: #fff; }
+  .ai p { color: #b5b5b5; margin: 0; font-size: 0.9rem; }
+  .ai ul { color: #b5b5b5; font-size: 0.85rem; margin: 0.7rem 0 0; padding-left: 1.1rem; }
+  .ai .btn { background: #fff; color: var(--ink); border-color: #fff; }
+  .ai .btn.ghost { background: transparent; color: #fff; border-color: #444; }
+  .ai .meta { color: #8a8a8a; font-size: 0.78rem; margin-top: 0.6rem; }
+  .lines td:first-child { width: 3.4rem; color: var(--muted); font-size: 0.8rem; font-family: var(--mono); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap">
-  <div><h1>IRS reports · {{ year }}</h1>
-    <p class="sub">What to keep, and which numbers go on which lines.</p></div>
-  <form method="get"><label class="small muted" for="year">Tax year</label>
-    <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem">
-    <button class="btn ghost small" type="submit">Show</button></form>
+<div class="page-head">
+  <div><p class="eyebrow">Tax year {{ year }}</p><h1>IRS reports</h1>
+    <p class="sub">What to file, what to keep, and a ready-to-print package.</p></div>
+  <form method="get" class="actions"><select name="year" aria-label="Tax year" style="width:auto" onchange="this.form.submit()">
+    {% for y in range(year + 1, year - 4, -1) %}<option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>{% endfor %}
+  </select></form>
 </div>
 
-<div class="card">
-  <b>How this works with the IRS.</b> You don't send the mileage log to the IRS. You keep it, and it's your proof if
-  you're ever asked. What you file are the totals below: on <b>Schedule C (Form 1040), Part IV</b> if you take the
-  standard mileage rate and don't otherwise file Form 4562, or on <b>Form 4562, Part V</b> if you depreciate the
-  vehicle. Keep the log at least 3 years after you file.
-  <div class="actions">
-    <a class="btn" href="{{ url_for('log_print', year=year) }}" target="_blank">Printable log (save as PDF)</a>
-    <a class="btn ghost" href="{{ url_for('log_csv', year=year) }}">Download log (CSV)</a>
+<div class="ai">
+  <div>
+    <h2><svg class="i" style="vertical-align:-3px"><use href="#i-spark"/></svg> AI-written IRS mileage report</h2>
+    <p>A print-ready package: a cover letter to the IRS, a plain-English summary of how your records were kept, notes per vehicle, the form-line worksheet and your full {{ year }} log.</p>
+    <ul>
+      <li>Every number is calculated by {{ app_name }}; the AI only writes the wording, and any figure it gets wrong is flagged.</li>
+      <li>Only yearly totals are sent to the AI: no individual trips, addresses or driver emails.</li>
+    </ul>
+  </div>
+  <div>
+    {% if ai_ready %}
+      <form method="post" action="{{ url_for('generate_ai_report', year=year) }}" id="genform">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn big block" type="submit" id="genbtn" {{ "disabled" if not report.trip_count }}>
+          <svg class="i"><use href="#i-spark"/></svg>{{ "Regenerate" if ai else "Generate" }} {{ year }} report</button>
+      </form>
+      <div class="meta">Uses {{ ai_provider }} with {{ ai_where }}. Takes about a minute.</div>
+    {% else %}
+      <a class="btn big block" href="{{ url_for('settings') }}#ai">Add an Anthropic or Groq key</a>
+      <div class="meta">Needed once. Groq has a free tier.</div>
+    {% endif %}
+    {% if ai %}
+      <a class="btn ghost block" style="margin-top:0.6rem" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the {{ year }} package</a>
+      <div class="meta">Last written {{ ai.created_at[:16].replace("T", " ") }} UTC</div>
+    {% endif %}
   </div>
 </div>
 
-{% if rates %}
-  <p class="small muted" style="margin-top:0.75rem">IRS business standard mileage rate for {{ year }}:
-  {% for start, end, rate, src in rates %}{{ (rate * 100)|round(1) }}¢/mile {{ start[5:] }} to {{ end[5:] }} ({{ src }}){{ "; " if not loop.last }}{% endfor %}.</p>
-{% endif %}
+<h2>What goes where</h2>
+<div class="card">
+  You don't mail the mileage log with your tax return. You <b>keep</b> it (at least 3 years after filing) and <b>file the totals</b>:
+  on <b>Schedule C (Form 1040), line 9 and Part IV</b> if you take the standard mileage rate and don't otherwise file Form 4562, or on
+  <b>Form 4562, Part V</b> if you depreciate the vehicle. If the IRS asks you to prove the deduction, mail the package above with their notice.
+  <div class="actions" style="margin-top:1rem">
+    <a class="btn ghost small" href="{{ url_for('log_print', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Printable log only</a>
+    <a class="btn ghost small" href="{{ url_for('log_csv', year=year) }}"><svg class="i"><use href="#i-down"/></svg>Download CSV</a>
+  </div>
+  {% if rates %}<p class="tiny muted" style="margin:0.9rem 0 0">IRS business rate for {{ year }}: {% for start, end, rate, src in rates %}{{ (rate * 100)|round(1) }}¢/mile {{ start[5:] }} to {{ end[5:] }} ({{ src }}){{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+</div>
 
 {% if report.fleet_days %}
-  <div class="warn"><b>Fleet rule:</b> if you use 5 or more vehicles for business at the same time, the IRS doesn't
-    allow the standard mileage rate for any of them; you'd use actual expenses instead (Pub. 463). These days had business
-    trips in 5+ vehicles. Check whether they were on the road at the same time:
+  <div class="warn" style="margin-top:1rem"><b>Fleet rule:</b> with 5 or more vehicles used for business at the same time, the IRS doesn't allow the standard rate for any of them (Pub. 463). These days had business trips in 5+ vehicles; check whether they overlapped:
     {% for d, n in report.fleet_days[:10] %}{{ d }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}{% if report.fleet_days|length > 10 %} and {{ report.fleet_days|length - 10 }} more{% endif %}.</div>
 {% endif %}
 
 {% for s in report.summaries %}
-  <h2>{{ s.vehicle.name }} <span class="muted small">{{ s.vehicle.plate }}</span></h2>
-  {% for w in s.warnings %}<div class="warn">⚠ {{ w }}</div>{% endfor %}
-  <div class="grid">
-    <div class="card stat"><div class="n">{{ "{:,}".format(s.business) }}</div><div class="l">business miles · {{ s.business_pct }}% of use</div></div>
-    <div class="card stat"><div class="n">{{ s.standard_deduction|money }}</div><div class="l">standard mileage amount for line 9
-      {% for p in s.periods %}<br>{{ "{:,}".format(p.miles) }} mi × {{ (p.rate*100)|round(1) }}¢ = {{ p.amount|money }}{% endfor %}
-      {% if s.tolls_parking %}<br>+ tolls &amp; parking {{ s.tolls_parking|money }}{% endif %}</div></div>
-    <div class="card stat"><div class="n">{{ "{:,}".format(s.total) if s.total_known else "—" }}</div><div class="l">total miles from odometer readings</div></div>
+  <h2>{{ s.vehicle.name }} <span class="small muted" style="font-weight:450">{{ s.vehicle.model_year }} {{ s.vehicle.make }} {{ s.vehicle.model }}</span></h2>
+  {% for w in s.warnings %}<div class="warn">{{ w }}</div>{% endfor %}
+  <div class="grid" style="margin-bottom:0.85rem">
+    <div class="card stat"><div class="l">Business miles</div><div class="n">{{ "{:,}".format(s.business) }}</div><div class="s">{{ s.business_pct }}% of use</div></div>
+    <div class="card stat"><div class="l">Standard mileage amount (line 9)</div><div class="n money">{{ s.standard_deduction|money }}</div>
+      <div class="s">{% for p in s.periods %}{{ p.miles|mi }} mi × {{ (p.rate*100)|round(1) }}¢{{ " + " if not loop.last }}{% endfor %}{% if s.tolls_parking %} + {{ s.tolls_parking|money }} tolls{% endif %}</div></div>
+    <div class="card stat"><div class="l">Total miles (odometer)</div><div class="n">{{ "{:,}".format(s.total) if s.total_known else "—" }}</div></div>
   </div>
-  <div class="grid" style="margin-top:0.75rem">
-    <div class="table-wrap"><table>
-      <thead><tr><th colspan="3">Schedule C (Form 1040) 2026 · Part IV</th></tr></thead>
-      <tbody>{% for line, q, a in s.schedule_c %}<tr><td class="small muted" style="width:3.2rem">{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
+  <div class="grid">
+    <div class="table-wrap"><table class="lines">
+      <thead><tr><th colspan="3">Schedule C · Part IV</th></tr></thead>
+      <tbody>{% for line, q, a in s.schedule_c %}<tr><td>{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
     </table></div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="lines">
       <thead><tr><th colspan="3">Form 4562 · Part V, Section B</th></tr></thead>
-      <tbody>{% for line, q, a in s.form_4562 %}<tr><td class="small muted" style="width:3.2rem">{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
+      <tbody>{% for line, q, a in s.form_4562 %}<tr><td>{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
     </table></div>
   </div>
 {% else %}
-  <p class="muted">No vehicles yet.</p>
+  <div class="card muted" style="margin-top:1rem">No vehicles yet.</div>
 {% endfor %}
 
 {% if report.hvut %}
-  <h2>Form 2290 (heavy vehicles, 55,000 lbs and over)</h2>
-  <p class="small muted">A heavy vehicle used 5,000 miles or less (7,500 agricultural) in a July–June period can be reported as suspended. Miles count every logged trip, business or not.</p>
+  <h2>Form 2290 · heavy vehicles (55,000 lbs+)</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>Vehicle</th><th>Period</th><th class="num">Miles</th><th class="num">Limit</th><th>Status</th></tr></thead>
     <tbody>{% for h in report.hvut %}<tr><td>{{ h.vehicle.name }}</td><td>{{ h.start }} to {{ h.end }}</td><td class="num">{{ "{:,}".format(h.miles) }}</td><td class="num">{{ "{:,}".format(h.limit) }}</td>
-      <td>{{ {"under": "Under the limit", "close": "Close to the limit", "over": "Over the limit"}[h.status] }}</td></tr>{% endfor %}</tbody>
+      <td><span class="pill {{ 'ok' if h.status == 'under' }}">{{ {"under": "Under the limit", "close": "Close to the limit", "over": "Over the limit"}[h.status] }}</span></td></tr>{% endfor %}</tbody>
   </table></div>
 {% endif %}
 
-<h2>Business name on the log</h2>
-<form method="post" action="{{ url_for('save_settings') }}" style="display:flex;gap:0.5rem;max-width:520px">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ year }}">
-  <input name="business_name" type="text" value="{{ business_name }}" aria-label="Business name">
-  <button class="btn ghost" type="submit">Save</button>
-</form>
-
-<p class="note">Figures follow IRS Pub. 463, the 2026 Schedule C and its instructions, the 2025 Form 4562 (the latest
-  published), and the Form 2290 instructions (July 2026). This app prepares numbers and records; it doesn't file anything
-  and isn't tax advice. Check with your tax preparer, especially on the fleet rule and depreciation.</p>
+<p class="note">Figures follow IRS Pub. 463, the 2026 Schedule C and instructions, the 2025 Form 4562 (latest published) and the Form 2290 instructions (July 2026). {{ app_name }} prepares records and numbers; it doesn't file anything and isn't tax advice.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+  const f = document.getElementById("genform");
+  if (f) f.addEventListener("submit", () => { const b = document.getElementById("genbtn"); b.disabled = true; b.innerHTML = '<span class="spin"></span> Writing your report…'; });
+</script>
 {% endblock %}

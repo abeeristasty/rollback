@@ -1,6 +1,5 @@
 import csv
 import io
-import json
 import os
 import secrets
 import sys
@@ -14,7 +13,8 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
 
-import auth  # noqa: E402  (after load_dotenv so STATE_DIR from .env applies)
+import ai_report  # noqa: E402  (imports below read env set by load_dotenv)
+import auth  # noqa: E402
 import db  # noqa: E402
 import demo  # noqa: E402
 import irs  # noqa: E402
@@ -29,23 +29,22 @@ def _flag(name: str, default: bool = False) -> bool:
     return default if v is None or v.strip() == "" else v.strip().lower() in ("1", "true", "yes")
 
 
+ON_RAILWAY = bool(os.environ.get("RAILWAY_ENVIRONMENT_NAME"))
 ON_RENDER = bool(os.environ.get("RENDER"))
-PRODUCTION = ON_RENDER or _flag("PRODUCTION")
+PRODUCTION = ON_RAILWAY or ON_RENDER or _flag("PRODUCTION")
 ALLOW_SIGNUP = _flag("ALLOW_SIGNUP", True)
-# The "Try the demo fleet" button: on by default locally, opt-in (DEMO_MODE=1) in production.
-DEMO_MODE = _flag("DEMO_MODE", not PRODUCTION)
+DEMO_MODE = _flag("DEMO_MODE", not PRODUCTION)   # the "Try the demo fleet" button
 
-_hops = int(os.environ.get("PROXY_HOPS") or (1 if (ON_RENDER or _flag("BEHIND_PROXY")) else 0))
+# Behind Railway/Render's proxy: trust its X-Forwarded-Proto so URLs and cookies use https.
+_hops = int(os.environ.get("PROXY_HOPS") or (1 if (ON_RAILWAY or ON_RENDER or _flag("BEHIND_PROXY")) else 0))
 if _hops:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_hops, x_proto=_hops, x_host=_hops)
 
 secret = os.environ.get("SECRET_KEY")
 if not secret:
     if PRODUCTION:
-        sys.exit("SECRET_KEY is not set. Put a long random string in .env (or your host's settings).")
-    # Local use: make a key once and keep it in the gitignored data folder, so restarts
-    # don't log everyone out.
-    key_file = db.STATE_DIR / ".secret_key"
+        sys.exit("SECRET_KEY is not set. Add a long random string in your host's variables.")
+    key_file = db.STATE_DIR / ".secret_key"   # local only: made once, kept in gitignored data/
     if not key_file.exists():
         key_file.parent.mkdir(parents=True, exist_ok=True)
         key_file.write_text(secrets.token_hex(32))
@@ -57,16 +56,17 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=PRODUCTION,
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),   # "Keep me logged in"
 )
 
-PORTAL_NAME = "MileLog"
+APP_NAME = "Rollback"
 TABS = [
-    {"endpoint": "dashboard", "label": "Dashboard"},
-    {"endpoint": "plan", "label": "Plan & track"},
-    {"endpoint": "trip_list", "label": "Trips"},
-    {"endpoint": "vehicle_list", "label": "Fleet"},
-    {"endpoint": "reports", "label": "IRS reports"},
+    {"endpoint": "dashboard", "label": "Dashboard", "icon": "home"},
+    {"endpoint": "plan", "label": "Log a trip", "icon": "map"},
+    {"endpoint": "trip_list", "label": "Trips", "icon": "list"},
+    {"endpoint": "vehicle_list", "label": "Fleet", "icon": "truck"},
+    {"endpoint": "reports", "label": "IRS reports", "icon": "file"},
+    {"endpoint": "settings", "label": "Settings", "icon": "gear"},
 ]
 
 db.init_db()
@@ -81,13 +81,15 @@ def org_id() -> int:
 def portal_context():
     o = db.org(org_id()) if auth.current_org() else None
     return {
-        "portal_name": PORTAL_NAME,
+        "app_name": APP_NAME,
         "business_name": o["name"] if o else "",
         "is_demo": bool(o and o["is_demo"]),
         "tabs": TABS,
         "current_user": auth.current_user(),
         "csrf_token": auth.csrf_token,
         "sources": db.SOURCES,
+        "demo_mode": DEMO_MODE,
+        "allow_signup": ALLOW_SIGNUP,
     }
 
 
@@ -103,6 +105,11 @@ def mi(x):
     return f"{x:,.1f}" if abs(x - round(x)) > 0.05 else f"{round(x):,}"
 
 
+@app.template_filter("short")
+def short_place(s):
+    return (s or "").split(",")[0]
+
+
 @app.before_request
 def csrf_protect():
     if request.method == "POST":
@@ -114,11 +121,24 @@ def security_headers(resp):
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
-    # Location is only ever requested by this site's own pages.
     resp.headers.setdefault("Permissions-Policy", "geolocation=(self)")
     if auth.current_user():
         resp.headers.setdefault("Cache-Control", "no-store")
     return resp
+
+
+@app.errorhandler(404)
+def not_found(_e):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Not found."}), 404
+    return render_template("error.html", code=404, message="That page doesn't exist, or it belongs to another account."), 404
+
+
+@app.errorhandler(500)
+def server_error(_e):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Something went wrong on our side."}), 500
+    return render_template("error.html", code=500, message="Something went wrong on our side. Try again in a moment."), 500
 
 
 def _year_arg() -> int:
@@ -153,39 +173,40 @@ def _float(value, field: str, errors: list) -> float | None:
 
 
 def _latlng(prefix: str, errors: list, label: str) -> tuple[float, float] | None:
-    lat, lng = request.form.get(prefix + "_lat"), request.form.get(prefix + "_lng")
     try:
-        p = (float(lat), float(lng))
+        p = (float(request.form.get(prefix + "_lat")), float(request.form.get(prefix + "_lng")))
         if not (-90 <= p[0] <= 90 and -180 <= p[1] <= 180):
             raise ValueError
         return p
     except (TypeError, ValueError):
-        errors.append(f"Pick the {label} on the map or from the search results.")
+        errors.append(f"Pick the {label} from the search results or on the map.")
         return None
 
 
-def _with_value(trips, org):
-    kinds = {v["id"]: v["kind"] for v in db.vehicles(org, include_inactive=True)}
-    return [dict(t, value=irs.trip_value(t, kinds.get(t["vehicle_id"]))) for t in trips]
+def _with_value(trips):
+    return [dict(t, value=irs.trip_value(t, t["vehicle_kind"])) for t in trips]
 
 
 # ---------- sign-up, login, demo ----------
+
+def _email_ok(email: str) -> bool:
+    return "@" in email and "." in email.split("@")[-1] and len(email) <= 200 and " " not in email
+
 
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     if not ALLOW_SIGNUP:
         abort(404)
-    if auth.current_user():
-        return redirect(url_for("dashboard"))
     if request.method == "GET":
-        return render_template("signup.html", form={}, errors=[])
+        # Always show the form, even from inside the demo; signing up logs that session out.
+        return render_template("signup.html", form={}, errors=[], signed_in_as=auth.current_user())
     f = request.form
     email, business = f.get("email", "").strip().lower(), f.get("business_name", "").strip()[:120]
     password = f.get("password", "")
     errors = []
     if not business:
         errors.append("Enter your business name.")
-    if "@" not in email or "." not in email.split("@")[-1] or len(email) > 200:
+    if not _email_ok(email):
         errors.append("Enter a valid email address.")
     if len(password) < auth.MIN_PASSWORD:
         errors.append(f"Use a password of at least {auth.MIN_PASSWORD} characters.")
@@ -194,19 +215,19 @@ def signup():
     if not errors and db.user_by_email(email):
         errors.append("There's already an account with that email. Log in instead.")
     if errors:
-        return render_template("signup.html", form=f, errors=errors), 400
+        return render_template("signup.html", form=f, errors=errors, signed_in_as=auth.current_user()), 400
     oid = db.create_org(business)
     db.create_user(oid, email, auth.hash_password(password))
-    auth.log_in(db.user_by_email(email))
+    auth.log_in(db.user_by_email(email), remember=bool(f.get("remember")))
     return redirect(url_for("onboarding"))
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     next_url = auth.safe_next(request.args.get("next"))
-    if auth.current_user():
+    if auth.current_user() and not auth.is_demo_session():
         return redirect(next_url)
-    ctx = {"next_url": next_url, "allow_signup": ALLOW_SIGNUP, "demo_mode": DEMO_MODE}
+    ctx = {"next_url": next_url, "in_demo": auth.is_demo_session()}
     if request.method == "GET":
         return render_template("login.html", **ctx)
     email = request.form.get("email", "").strip()
@@ -219,7 +240,7 @@ def login():
         auth.record_failure(email)
         return render_template("login.html", email=email, error="Wrong email or password.", **ctx), 401
     auth.clear_failures()
-    auth.log_in(user)
+    auth.log_in(user, remember=bool(request.form.get("remember")))
     return redirect(next_url)
 
 
@@ -227,8 +248,7 @@ def login():
 def demo_login():
     if not DEMO_MODE:
         abort(404)
-    auth.log_in(demo.ensure_demo())
-    flash("You're in the demo fleet: sample data, safe to click around.")
+    auth.log_in(demo.ensure_demo(), remember=False)
     return redirect(url_for("dashboard"))
 
 
@@ -253,8 +273,8 @@ def onboarding_done():
         flash("Add at least one vehicle first.")
         return redirect(url_for("onboarding"))
     db.update_org(org_id(), onboarded=1)
-    flash("Fleet saved. Plan your first trip on the map, or log one by odometer.")
-    return redirect(url_for("dashboard"))
+    flash("Fleet saved. Log your first trip.")
+    return redirect(url_for("plan"))
 
 
 @app.get("/api/vin/<raw>")
@@ -286,25 +306,24 @@ def add_by_vin():
     name = request.form.get("name", "").strip()[:80]
     if not name:
         name = " ".join(x for x in (d.get("model_year"), d.get("make"), d.get("model")) if x) or f"Vehicle {v[-6:]}"
+    placed = request.form.get("placed_in_service") or None
+    try:
+        placed = date.fromisoformat(placed).isoformat() if placed else None
+    except ValueError:
+        placed = None
     data = {
         "name": name, "vin": v, "make": d.get("make", ""), "model": d.get("model", ""),
         "model_year": d.get("model_year", ""), "body_class": d.get("body_class", ""), "gvwr": d.get("gvwr", ""),
         "plate": request.form.get("plate", "").strip()[:20], "kind": d.get("kind") or "van",
-        "placed_in_service": request.form.get("placed_in_service") or None,
-        "gross_weight_lbs": _int(request.form.get("gross_weight_lbs"), "Taxable gross weight", errors, required=False),
+        "placed_in_service": placed,
     }
-    if data["placed_in_service"]:
-        try:
-            date.fromisoformat(data["placed_in_service"])
-        except ValueError:
-            data["placed_in_service"] = None
     vid = db.save_vehicle(org_id(), data)
     odo = _int(request.form.get("odometer"), "Odometer", errors, required=False)
     if odo is not None:
         db.save_vehicle_year(vid, date.today().year, odo, None)
     msg = f"Added {name}"
     if not d:
-        msg += " (couldn't reach the VIN decoder; you can fill in make and model later)"
+        msg += " (the VIN decoder didn't answer; add make and model later)"
     elif not d.get("found"):
         msg += " (NHTSA didn't recognise this VIN; check it)"
     elif not vinlib.check_digit_ok(v):
@@ -326,13 +345,17 @@ def dashboard():
     report = irs.year_report(org_id(), year)
     totals = {k: sum(s[k] for s in report["summaries"]) for k in ("business", "commuting", "trips")}
     money_back = sum(s["standard_deduction"] or 0 for s in report["summaries"])
-    upcoming = _with_value(db.upcoming(org_id()), org_id())
+    month = date.today().strftime("%Y-%m")
+    month_trips = [t for t in db.trips(org_id(), year=year) if t["trip_date"].startswith(month)]
+    month_value = sum(irs.trip_value(t, t["vehicle_kind"]) or 0 for t in month_trips)
     return render_template("dashboard.html", year=year, report=report, totals=totals, money_back=money_back,
-                           recent=_with_value(db.trips(org_id(), limit=8), org_id()), upcoming=upcoming,
+                           month_value=month_value, month_trips=len(month_trips),
+                           recent=_with_value(db.trips(org_id(), limit=8)),
+                           upcoming=_with_value(db.upcoming(org_id())),
                            vehicles=vs, rate=irs.rate_on(date.today().isoformat()))
 
 
-# ---------- map: plan, schedule, log ----------
+# ---------- map: log in one click, or schedule ----------
 
 @app.get("/api/geocode")
 @auth.login_required
@@ -367,11 +390,19 @@ def api_route():
     except maps.MapError as e:
         return jsonify({"error": str(e)}), 502
     day = request.args.get("date") or date.today().isoformat()
-    rate = irs.rate_on(day) if len(day) == 10 else None
+    rate = irs.rate_on(day) if len(day) == 10 and day[:4].isdigit() else None
     return jsonify({**r, "rate": rate, "value": round(r["miles"] * rate, 2) if rate else None})
 
 
-@app.route("/plan", methods=["GET", "POST"])
+def _last_place():
+    rows = db.trips(org_id(), limit=1)
+    if rows and rows[0]["dest_lat"] is not None:
+        t = rows[0]
+        return {"label": t["destination"], "lat": t["dest_lat"], "lng": t["dest_lng"]}
+    return None
+
+
+@app.route("/log", methods=["GET", "POST"])
 @auth.login_required
 def plan():
     vs = db.vehicles(org_id())
@@ -379,11 +410,23 @@ def plan():
         flash("Register a vehicle first.")
         return redirect(url_for("onboarding"))
     if request.method == "GET":
+        recent_places = []
+        seen = set()
+        recent = db.trips(org_id(), limit=60)
+        # Default to the vehicle used most recently, else the first one that can use the standard rate.
+        default_vehicle = recent[0]["vehicle_id"] if recent else next(
+            (v["id"] for v in vs if v["kind"] in irs.STANDARD_RATE_KINDS), vs[0]["id"])
+        for t in recent:
+            if t["dest_lat"] is not None and t["destination"] not in seen:
+                seen.add(t["destination"])
+                recent_places.append({"label": t["destination"], "lat": t["dest_lat"], "lng": t["dest_lng"]})
+            if len(recent_places) >= 6:
+                break
         return render_template("plan.html", vehicles=vs, today=date.today().isoformat(),
-                               depot=_last_origin())
+                               start=_last_place(), recent_places=recent_places, default_vehicle=default_vehicle)
     f = request.form
     errors: list[str] = []
-    action = f.get("action", "schedule")
+    action = "schedule" if f.get("action") == "schedule" else "log"
     vid = _int(f.get("vehicle_id"), "Vehicle", errors)
     if vid is not None and not db.vehicle(org_id(), vid):
         errors.append("Pick a vehicle.")
@@ -392,111 +435,84 @@ def plan():
         errors.append("Pick business, commuting or personal.")
     purpose = f.get("purpose", "").strip()[:500]
     if kind == "business" and len(purpose) < 3:
-        errors.append("Business trips need a business purpose (the IRS asks for it).")
+        errors.append("Add the business purpose (the IRS asks for it), e.g. “Deliver order to Acme”.")
+    day = None
     try:
         day = date.fromisoformat(f.get("trip_date", ""))
     except ValueError:
-        day, _ = None, errors.append("Pick a date.")
+        errors.append("Pick a date.")
     a = _latlng("origin", errors, "starting point")
     b = _latlng("dest", errors, "destination")
     route = None
     if a and b:
         try:
-            route = maps.route(a, b)  # recomputed here, so the saved miles can't be edited in the browser
+            route = maps.route(a, b)  # recomputed here, so miles can't be changed in the browser
         except maps.MapError as e:
             errors.append(str(e))
     if day and action == "log" and day > date.today():
-        errors.append("You can only log trips that already happened. Use Schedule for future trips.")
-    if day and action in ("schedule", "drive") and day < date.today():
-        errors.append("That date is past. To record a trip you already drove, use Log as driven.")
+        errors.append("That date is in the future. Use Schedule instead.")
+    if day and action == "schedule" and day < date.today():
+        errors.append("That date has passed. Use Log trip to record it.")
     if errors:
         for e in errors:
             flash(e)
         return redirect(url_for("plan"))
+    tolls = _float(f.get("tolls_parking"), "Tolls & parking", [])
     data = dict(vehicle_id=vid, trip_date=day.isoformat(), kind=kind, purpose=purpose,
                 origin=f.get("origin", "").strip()[:200] or f"{a[0]:.5f}, {a[1]:.5f}",
                 destination=f.get("destination", "").strip()[:200] or f"{b[0]:.5f}, {b[1]:.5f}",
                 origin_lat=a[0], origin_lng=a[1], dest_lat=b[0], dest_lng=b[1], route_miles=route["miles"],
-                miles_source="route")
+                miles_source="route", tolls_parking_cents=round((tolls or 0) * 100) if (tolls or 0) > 0 else 0)
+    if f.get("round_trip"):
+        data["miles"] = data["route_miles"] = round(route["miles"] * 2, 1)
+        data["destination"] = data["destination"] + " (round trip)"
     if action == "log":
-        data.update(status="completed", miles=route["miles"])
-        tid = db.add_trip(org_id(), data, auth.current_user())
-        flash(f"Logged {route['miles']} {kind} miles (map route estimate). Edit it if the actual distance differed.")
-        return redirect(url_for("trip_list"))
+        data.update(status="completed", miles=data.get("miles") or route["miles"])
+        db.add_trip(org_id(), data, auth.current_user())
+        v = db.vehicle(org_id(), vid)
+        value = irs.trip_value(dict(data, status="completed"), v["kind"])
+        flash(f"Logged {mi(data['miles'])} {kind} miles" + (f": {money(value)} back." if value else "."))
+        return redirect(url_for("dashboard"))
     data.update(status="planned", miles=0)
-    tid = db.add_trip(org_id(), data, auth.current_user())
-    if action == "drive":
-        return redirect(url_for("drive", trip_id=tid))
-    flash(f"Scheduled for {day.strftime('%a %b %-d')}: {route['miles']} miles.")
+    db.add_trip(org_id(), data, auth.current_user())
+    flash(f"Scheduled for {day.strftime('%a %b %d').replace(' 0', ' ')}. Tap Log it when it's done.")
     return redirect(url_for("dashboard"))
 
 
-def _last_origin():
-    rows = db.trips(org_id(), limit=1)
-    if rows and rows[0]["origin_lat"] is not None:
-        t = rows[0]
-        return {"label": t["destination"], "lat": t["dest_lat"], "lng": t["dest_lng"]}
-    return None
-
-
-@app.get("/trips/<int:trip_id>/drive")
+@app.post("/trips/<int:trip_id>/complete")
 @auth.login_required
-def drive(trip_id):
+def complete_trip(trip_id):
+    """One click: a scheduled trip becomes a logged trip, using its map miles."""
     t = db.trip(org_id(), trip_id) or abort(404)
     if t["status"] == "completed":
-        return redirect(url_for("edit_trip", trip_id=trip_id))
-    return render_template("drive.html", trip=t, rate=irs.rate_on(date.today().isoformat()),
-                           last_odo=db.last_odometer(t["vehicle_id"]))
+        flash("That trip is already logged.")
+        return redirect(url_for("dashboard"))
+    day = min(date.fromisoformat(t["trip_date"]), date.today()).isoformat()
+    db.update_trip(org_id(), trip_id, {"status": "completed", "trip_date": day, "miles": t["route_miles"] or 0,
+                                       "miles_source": "route", "completed_at": db.now()},
+                   auth.current_user(), record=False)
+    value = irs.trip_value(dict(t, status="completed", trip_date=day, miles=t["route_miles"]), t["vehicle_kind"])
+    flash(f"Logged {mi(t['route_miles'])} miles" + (f": {money(value)} back." if value else "."))
+    return redirect(url_for("dashboard"))
 
 
-@app.post("/api/trips/<int:trip_id>/start")
+@app.post("/trips/<int:trip_id>/repeat")
 @auth.login_required
-def api_start(trip_id):
+def repeat_trip(trip_id):
+    """One click: log the same route again, today."""
     t = db.trip(org_id(), trip_id) or abort(404)
-    if t["status"] == "planned":
-        db.update_trip(org_id(), trip_id, {"status": "driving", "trip_date": date.today().isoformat()},
-                       auth.current_user(), record=False)
-    return jsonify({"ok": True})
-
-
-@app.post("/api/trips/<int:trip_id>/finish")
-@auth.login_required
-def api_finish(trip_id):
-    t = db.trip(org_id(), trip_id) or abort(404)
-    if t["status"] == "completed":
-        return jsonify({"error": "This trip is already logged."}), 400
-    body = request.get_json(silent=True) or {}
-    track = body.get("track") or []
-    if not isinstance(track, list):
-        track = []
-    track = track[:5000]
-    errors: list[str] = []
-    start_odo = _int(body.get("start_odometer"), "Start odometer", errors, required=False)
-    end_odo = _int(body.get("end_odometer"), "End odometer", errors, required=False)
-    fields = {"status": "completed", "trip_date": date.today().isoformat(), "completed_at": db.now(),
-              "track": json.dumps([[round(float(p[0]), 6), round(float(p[1]), 6)] for p in track
-                                   if isinstance(p, list) and len(p) >= 2])}
-    if start_odo is not None and end_odo is not None:
-        if end_odo <= start_odo:
-            return jsonify({"error": "End odometer must be higher than start odometer."}), 400
-        fields.update(miles=end_odo - start_odo, miles_source="odometer",
-                      start_odometer=start_odo, end_odometer=end_odo)
-    else:
-        gps = maps.track_miles(track)
-        if gps >= 0.1:
-            fields.update(miles=gps, miles_source="gps")
-        elif body.get("use_route") and t["route_miles"]:
-            fields.update(miles=t["route_miles"], miles_source="route")
-        else:
-            return jsonify({"error": "No GPS movement was recorded. Enter odometer readings, "
-                                     "or use the map's route estimate."}), 400
-    if errors:
-        return jsonify({"error": errors[0]}), 400
-    db.update_trip(org_id(), trip_id, fields, auth.current_user(), record=False)
-    done = db.trip(org_id(), trip_id)
-    v = db.vehicle(org_id(), done["vehicle_id"])
-    return jsonify({"ok": True, "miles": done["miles"], "source": db.SOURCES[done["miles_source"]],
-                    "value": irs.trip_value(done, v["kind"]), "redirect": url_for("dashboard")})
+    if t["origin_lat"] is None or t["dest_lat"] is None:
+        flash("Only trips logged from the map can be repeated in one click.")
+        return redirect(url_for("dashboard"))
+    keep = ["vehicle_id", "kind", "origin", "destination", "origin_lat", "origin_lng", "dest_lat", "dest_lng",
+            "purpose", "route_miles"]
+    data = {k: t[k] for k in keep}
+    data.update(trip_date=date.today().isoformat(), status="completed", miles=t["route_miles"] or t["miles"],
+                miles_source="route", tolls_parking_cents=0)
+    db.add_trip(org_id(), data, auth.current_user())
+    value = irs.trip_value(dict(data), t["vehicle_kind"])
+    flash(f"Logged {mi(data['miles'])} miles again today" + (f": {money(value)} back." if value else "."))
+    return redirect(request.form.get("back") or url_for("dashboard"))
 
 
 @app.post("/trips/<int:trip_id>/cancel")
@@ -530,7 +546,7 @@ def _trip_from_form(errors: list, trip_id: int | None = None) -> dict:
         errors.append("Pick a vehicle.")
     try:
         if date.fromisoformat(data["trip_date"]) > date.today():
-            errors.append("The trip date can't be in the future. Schedule future trips on the map.")
+            errors.append("The trip date can't be in the future. Schedule future trips from Log a trip.")
     except ValueError:
         errors.append("Enter the trip date.")
     if data["kind"] not in db.KINDS:
@@ -557,7 +573,7 @@ def _trip_from_form(errors: list, trip_id: int | None = None) -> dict:
         elif miles > 2000:
             errors.append("That's over 2,000 miles in one trip. Check the number.")
         else:
-            data.update(miles=round(miles, 1), miles_source=f.get("miles_source") if f.get("miles_source") in db.SOURCES else "route")
+            data.update(miles=round(miles, 1), miles_source="route")
     if not data["origin"] or not data["destination"]:
         errors.append("Enter where the trip started and where it went.")
     if data["kind"] == "business" and len(data["purpose"]) < 3:
@@ -603,9 +619,10 @@ def new_trip():
 @auth.login_required
 def edit_trip(trip_id):
     t = db.trip(org_id(), trip_id) or abort(404)
-    if t["status"] != "completed":
-        return redirect(url_for("drive", trip_id=trip_id))
     vs = db.vehicles(org_id(), include_inactive=True)
+    if t["status"] != "completed":
+        flash("That trip is scheduled, not logged yet. Log it from the dashboard.")
+        return redirect(url_for("dashboard"))
     if request.method == "POST":
         errors: list[str] = []
         data = _trip_from_form(errors, trip_id=trip_id)
@@ -639,11 +656,12 @@ def trip_list():
     year = _year_arg()
     vid = request.args.get("vehicle_id", "")
     vid = int(vid) if vid.isdigit() else None
-    rows = _with_value(db.trips(org_id(), year=year, vehicle_id=vid), org_id())
+    rows = _with_value(db.trips(org_id(), year=year, vehicle_id=vid))
     return render_template("trips.html", trips=rows, year=year, vehicle_id=vid,
                            vehicles=db.vehicles(org_id(), include_inactive=True),
                            edited=db.edited_trip_ids(org_id(), year),
-                           total_value=sum(t["value"] or 0 for t in rows))
+                           total_value=sum(t["value"] or 0 for t in rows),
+                           total_miles=sum(t["miles"] for t in rows))
 
 
 # ---------- fleet ----------
@@ -652,8 +670,7 @@ def _vehicle_from_form(errors: list) -> dict:
     f = request.form
     v = vinlib.clean(f.get("vin", ""))
     if v:
-        for p in vinlib.problems(v):
-            errors.append(p)
+        errors.extend(vinlib.problems(v))
     data = {
         "name": f.get("name", "").strip()[:80], "vin": v,
         "make": f.get("make", "").strip()[:40], "model": f.get("model", "").strip()[:60],
@@ -669,7 +686,7 @@ def _vehicle_from_form(errors: list) -> dict:
         "active": 1 if f.get("active") else 0,
     }
     if not data["name"]:
-        errors.append("Give the vehicle a name, e.g. “Van 2” or “White Transit”.")
+        errors.append("Give the vehicle a name, e.g. “Van 2”.")
     if data["kind"] not in db.VEHICLE_KINDS:
         errors.append("Pick a vehicle type.")
     if data["placed_in_service"]:
@@ -685,7 +702,9 @@ def _vehicle_from_form(errors: list) -> dict:
 def vehicle_list():
     year = _year_arg()
     vs = db.vehicles(org_id(), include_inactive=True)
-    return render_template("vehicles.html", vehicles=vs, year=year,
+    report = irs.year_report(org_id(), year)
+    miles = {s["vehicle"]["id"]: s for s in report["summaries"]}
+    return render_template("vehicles.html", vehicles=vs, year=year, summaries=miles,
                            years={v["id"]: db.vehicle_year(v["id"], year) for v in vs}, last_odo=_odo_map(vs))
 
 
@@ -700,7 +719,7 @@ def new_vehicle():
         if errors:
             return render_template("vehicle_form.html", form=request.form, errors=errors), 400
         vid = db.save_vehicle(org_id(), data)
-        flash(f"Added {data['name']}. Now enter its odometer reading for Jan 1.")
+        flash(f"Added {data['name']}. Enter its odometer reading for Jan 1.")
         return redirect(url_for("vehicle_list") + f"#v{vid}")
     return render_template("vehicle_form.html", form={"kind": "van", "other_vehicle_personal": 1, "active": 1},
                            errors=[])
@@ -744,26 +763,74 @@ def save_odometer(vehicle_id):
 
 # ---------- reports ----------
 
+def _ai_key(o) -> tuple[str | None, str | None, str]:
+    """(provider, key, where): the business's own key first, else the server's."""
+    if o["is_demo"]:  # the shared demo only uses a key the server owner set
+        o = dict(o, ai_provider="", ai_key_enc="")
+    provider = o["ai_provider"] or ("anthropic" if ai_report.server_key("anthropic") else
+                                    "groq" if ai_report.server_key("groq") else None)
+    if not provider:
+        return None, None, ""
+    own = ai_report.decrypt_key(o["ai_key_enc"], secret) if o["ai_key_enc"] and o["ai_provider"] == provider else None
+    if own:
+        return provider, own, "your key"
+    srv = ai_report.server_key(provider)
+    return (provider, srv, "the server's key") if srv else (provider, None, "")
+
+
 @app.get("/reports")
 @auth.login_required
 def reports():
     year = _year_arg()
+    o = db.org(org_id())
+    provider, key, where = _ai_key(o)
     return render_template("reports.html", year=year, report=irs.year_report(org_id(), year),
-                           rates=irs.rate_periods(year))
+                           rates=irs.rate_periods(year), ai=db.latest_ai_report(org_id(), year),
+                           ai_provider=ai_report.PROVIDERS.get(provider), ai_ready=bool(key), ai_where=where)
 
 
-@app.post("/settings")
+@app.post("/reports/<int:year>/ai")
 @auth.login_required
-def save_settings():
-    name = request.form.get("business_name", "").strip()[:120]
-    if name:
-        db.update_org(org_id(), name=name)
-        flash("Business name saved.")
-    return redirect(url_for("reports", year=request.form.get("year", "")))
+def generate_ai_report(year):
+    o = db.org(org_id())
+    provider, key, _ = _ai_key(o)
+    if not key:
+        flash("Add an Anthropic or Groq API key in Settings first.")
+        return redirect(url_for("settings"))
+    report = irs.year_report(org_id(), year)
+    if not report["trip_count"]:
+        flash(f"There are no logged trips in {year} to report on.")
+        return redirect(url_for("reports", year=year))
+    facts = ai_report.build_facts(o, report, db.trips(org_id(), year=year), irs.rate_periods(year))
+    try:
+        content, model = ai_report.generate(provider, key, facts)
+    except ai_report.ReportError as e:
+        flash(str(e))
+        return redirect(url_for("reports", year=year))
+    content["_unverified"] = ai_report.check_numbers(content, facts)
+    db.save_ai_report(org_id(), year, provider, model, content, auth.current_user())
+    return redirect(url_for("report_package", year=year))
+
+
+@app.get("/reports/<int:year>/package")
+@auth.login_required
+def report_package(year):
+    ai = db.latest_ai_report(org_id(), year)
+    if not ai:
+        flash("Generate the report first.")
+        return redirect(url_for("reports", year=year))
+    report = irs.year_report(org_id(), year)
+    rows = _log_rows(year, None)
+    by_vehicle: dict = {}
+    for t in rows:
+        by_vehicle.setdefault(t["vehicle_id"], []).append(t)
+    return render_template("package.html", year=year, ai=ai, report=report, rates=irs.rate_periods(year),
+                           by_vehicle=by_vehicle, org=db.org(org_id()), printed=date.today().isoformat(),
+                           provider_name=ai_report.PROVIDERS.get(ai["provider"], ai["provider"]))
 
 
 def _log_rows(year: int, vehicle_id: int | None):
-    return sorted(_with_value(db.trips(org_id(), year=year, vehicle_id=vehicle_id), org_id()),
+    return sorted(_with_value(db.trips(org_id(), year=year, vehicle_id=vehicle_id)),
                   key=lambda t: (t["vehicle_name"], t["trip_date"], t["id"]))
 
 
@@ -784,7 +851,7 @@ def log_csv(year):
                     f"{t['tolls_parking_cents'] / 100:.2f}", "" if t["value"] is None else f"{t['value']:.2f}",
                     t["created_at"], t["updated_at"] if t["updated_at"] != t["created_at"] else ""])
     return Response(buf.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="mileage-log-{year}.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="rollback-mileage-log-{year}.csv"'})
 
 
 @app.get("/reports/<int:year>/log")
@@ -800,6 +867,66 @@ def log_print(year):
         by_vehicle.setdefault(t["vehicle_id"], []).append(t)
     return render_template("log_print.html", year=year, summaries=summaries, by_vehicle=by_vehicle,
                            edited=report["edited"], printed=date.today().isoformat())
+
+
+# ---------- settings ----------
+
+@app.route("/settings", methods=["GET", "POST"])
+@auth.login_required
+def settings():
+    o = db.org(org_id())
+    if request.method == "POST" and o["is_demo"]:
+        # Everyone who clicks "demo" shares this account: never store anyone's API key or edits here.
+        flash("Settings can't be changed in the shared demo. Create your own account to add your key.")
+        return redirect(url_for("settings"))
+    if request.method == "POST":
+        section = request.form.get("section")
+        if section == "business":
+            name = request.form.get("name", "").strip()[:120]
+            if not name:
+                flash("Business name can't be empty.")
+            else:
+                db.update_org(org_id(), name=name,
+                              legal_name=request.form.get("legal_name", "").strip()[:160],
+                              owner_name=request.form.get("owner_name", "").strip()[:120],
+                              address=request.form.get("address", "").strip()[:400])
+                flash("Business details saved.")
+        elif section == "ai":
+            provider = request.form.get("ai_provider", "")
+            if provider not in ai_report.PROVIDERS:
+                flash("Pick Anthropic or Groq.")
+            else:
+                key = request.form.get("api_key", "").strip()
+                fields = {"ai_provider": provider}
+                if key:
+                    if len(key) < 20 or " " in key:
+                        flash("That doesn't look like an API key.")
+                        return redirect(url_for("settings") + "#ai")
+                    fields["ai_key_enc"] = ai_report.encrypt_key(key, secret)
+                elif provider != o["ai_provider"]:
+                    fields["ai_key_enc"] = ""   # a key for the old provider won't work with the new one
+                db.update_org(org_id(), **fields)
+                flash(f"Saved: reports will be written with {ai_report.PROVIDERS[provider]}.")
+        elif section == "ai_remove":
+            db.update_org(org_id(), ai_key_enc="")
+            flash("API key removed.")
+        elif section == "password":
+            user = auth.verify(auth.current_user(), request.form.get("current", ""))
+            new = request.form.get("new", "")
+            if not user:
+                flash("Your current password is wrong.")
+            elif len(new) < auth.MIN_PASSWORD:
+                flash(f"Use a new password of at least {auth.MIN_PASSWORD} characters.")
+            elif new != request.form.get("new2", ""):
+                flash("The new passwords don't match.")
+            else:
+                db.set_password(user["id"], auth.hash_password(new))
+                flash("Password changed.")
+        return redirect(url_for("settings"))
+    own_key = ai_report.decrypt_key(o["ai_key_enc"], secret)
+    return render_template("settings.html", org=o, providers=ai_report.PROVIDERS, key_hint=ai_report.key_hint(own_key),
+                           key_unreadable=bool(o["ai_key_enc"] and not own_key),
+                           server_keys={p: bool(ai_report.server_key(p)) for p in ai_report.PROVIDERS})
 
 
 @app.get("/healthz")
@@ -835,9 +962,10 @@ def seed_dev(password):
     """Create the dev account with a sample fleet and a year of trips."""
     with app.app_context():
         user = demo.ensure_demo(password)
-        trips = len(db.trips(user["org_id"]))
-    click.echo(f"Dev account {demo.DEV_EMAIL}: {len(demo.VEHICLES)} vehicles, {trips} logged trips.")
-    click.echo(f"Login details: {demo.dev_password_file()} (gitignored).")
+        n = len(db.trips(user["org_id"]))
+    click.echo(f"Dev account {demo.DEV_EMAIL}: {len(demo.VEHICLES)} vehicles, {n} logged trips.")
+    if not password:
+        click.echo(f"Login details: {demo.dev_password_file()} (gitignored).")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Account</p><h1>Settings</h1></div></div>
+
+<div style="display:grid;gap:1rem;max-width:720px">
+  {% if is_demo %}<div class="warn" style="margin:0">This is the shared demo, so settings are read-only here. <a href="{{ url_for('signup') }}">Create your own account</a> to save your business details and AI key.</div>{% endif %}
+  <form class="card stack" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="business">
+    <h2 style="margin-top:0">Business</h2>
+    <p class="small muted" style="margin:-0.4rem 0 1rem">Shown on your logs and the IRS report. Leave blanks for anything you'd rather write in by hand.</p>
+    <label for="name">Business name</label><input id="name" name="name" type="text" required value="{{ org.name }}">
+    <div class="row2">
+      <div><label for="legal_name">Legal name <span class="hint">(as on your return)</span></label><input id="legal_name" name="legal_name" type="text" value="{{ org.legal_name }}"></div>
+      <div><label for="owner_name">Owner / signer</label><input id="owner_name" name="owner_name" type="text" value="{{ org.owner_name }}"></div>
+    </div>
+    <label for="address">Mailing address</label><textarea id="address" name="address" rows="2">{{ org.address }}</textarea>
+    <p class="tiny faint" style="margin:0.5rem 0 0">{{ app_name }} never asks for your SSN or EIN. The report leaves a blank for it.</p>
+    <div class="actions" style="margin-top:1rem"><button class="btn" type="submit">Save</button></div>
+  </form>
+
+  <form class="card stack" method="post" id="ai">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="ai">
+    <h2 style="margin-top:0"><svg class="i" style="vertical-align:-3px"><use href="#i-spark"/></svg> AI for IRS reports</h2>
+    <p class="small muted" style="margin:-0.4rem 0 1rem">Bring your own key. It's encrypted before it's stored, and only used when you click Generate.</p>
+    <label>Provider</label>
+    <div class="seg">
+      {% for p, label in providers.items() %}
+        <label><input type="radio" name="ai_provider" value="{{ p }}" {{ "checked" if (org.ai_provider or "anthropic") == p }}><span>{{ label }}</span></label>
+      {% endfor %}
+    </div>
+    <label for="api_key">API key {% if key_hint %}<span class="hint">(saved: {{ key_hint }}. Paste a new one to replace it)</span>{% endif %}</label>
+    <input id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false" class="mono" placeholder="{{ 'sk-ant-…  or  gsk_…' if not key_hint else '••••••••••••' }}">
+    {% if key_unreadable %}<div class="warn" style="margin-top:0.6rem">Your saved key can't be read anymore (the app's SECRET_KEY changed). Paste it again.</div>{% endif %}
+    <p class="tiny faint" style="margin:0.6rem 0 0">Get a key: <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic console</a> · <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq console</a> (has a free tier).
+      {% for p, has in server_keys.items() if has %}<br>This server also has its own {{ providers[p] }} key, used when you haven't added one.{% endfor %}</p>
+    <div class="actions" style="margin-top:1rem">
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+  {% if key_hint %}
+    <form method="post" style="margin-top:-0.6rem"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="ai_remove">
+      <button class="linkbtn small" type="submit">Remove the saved key</button></form>
+  {% endif %}
+
+  {% if not is_demo %}
+  <form class="card stack" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="password">
+    <h2 style="margin-top:0">Password</h2>
+    <label for="current">Current password</label><input id="current" name="current" type="password" autocomplete="current-password" required>
+    <div class="row2">
+      <div><label for="new">New password <span class="hint">(10+)</span></label><input id="new" name="new" type="password" autocomplete="new-password" required minlength="10"></div>
+      <div><label for="new2">Confirm</label><input id="new2" name="new2" type="password" autocomplete="new-password" required minlength="10"></div>
+    </div>
+    <div class="actions" style="margin-top:1rem"><button class="btn ghost" type="submit">Change password</button></div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

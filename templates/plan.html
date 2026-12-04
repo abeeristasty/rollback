@@ -1,153 +1,175 @@
 {% extends "base.html" %}
-{% block title %}Plan & track{% endblock %}
+{% block title %}Log a trip{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
-  .planner { display: grid; grid-template-columns: 380px 1fr; gap: 1rem; align-items: start; }
-  @media (max-width: 860px) { .planner { grid-template-columns: 1fr; } #map { order: -1; } }
-  #map { height: 560px; border-radius: 10px; border: 1px solid var(--line); }
-  @media (max-width: 860px) { #map { height: 320px; } }
+  main { max-width: none; }
+  .planner { display: grid; grid-template-columns: 400px 1fr; gap: 1rem; align-items: start; }
+  @media (max-width: 1000px) { .planner { grid-template-columns: 1fr; } .mapwrap { order: -1; } }
+  .mapwrap { position: sticky; top: 1.5rem; }
+  #map { height: calc(100vh - 7rem); min-height: 520px; border-radius: 18px; border: 1px solid var(--line); background: #f2f2f2; }
+  @media (max-width: 1000px) { .mapwrap { position: static; } #map { height: 300px; min-height: 0; } }
+  /* Sleek black-and-white map: grayscale OpenStreetMap tiles */
+  .leaflet-tile { filter: grayscale(1) contrast(1.08) brightness(1.04); }
+  .leaflet-container { font: inherit; }
+  .leaflet-control-zoom a { color: var(--ink) !important; border-radius: 8px !important; }
+  .leaflet-bar { border: 1px solid var(--line) !important; border-radius: 10px !important; box-shadow: var(--shadow) !important; overflow: hidden; }
+  .leaflet-control-attribution { font-size: 10px; background: rgba(255,255,255,.8) !important; }
+  .pin { width: 18px; height: 18px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .pin.to { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+  .pin.to::after { content: ""; position: absolute; inset: 5px; background: #fff; border-radius: 50%; }
   .place { position: relative; }
-  .place .bar { display: flex; gap: 0.4rem; }
-  .results { list-style: none; margin: 0.3rem 0 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; max-height: 220px; overflow: auto; }
-  .results li button { all: unset; display: block; padding: 0.45rem 0.6rem; font-size: 0.85rem; cursor: pointer; width: 100%; box-sizing: border-box; }
-  .results li button:hover, .results li button:focus { background: var(--accent-soft); }
-  .chosen { font-size: 0.82rem; color: var(--accent); margin-top: 0.25rem; min-height: 1.1em; }
-  .estimate { margin-top: 1rem; padding: 0.8rem; border-radius: 10px; background: var(--accent-soft); border: 1px solid #b9e0d3; display: none; }
-  .estimate .big { font-size: 1.5rem; font-weight: 750; color: var(--accent); }
-  .btns { display: grid; gap: 0.5rem; margin-top: 1rem; }
-  .btns .btn { text-align: center; }
-  .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+  .field { display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--line-2); border-radius: 12px; padding: 0 0.4rem 0 0.8rem; background: #fff; transition: border-color .15s, box-shadow .15s; }
+  .field:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(10,10,10,.08); }
+  .field input { border: 0 !important; box-shadow: none !important; padding: 0; height: 46px; }
+  .dotc { width: 10px; height: 10px; border-radius: 50%; border: 2.5px solid var(--ink); flex: none; }
+  .dotc.to { background: var(--ink); border-radius: 3px; }
+  .results { list-style: none; margin: 0.35rem 0 0; padding: 0.3rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; max-height: 240px; overflow: auto; box-shadow: 0 10px 30px rgba(0,0,0,.08); position: absolute; left: 0; right: 0; z-index: 1000; }
+  .results li button { all: unset; display: block; padding: 0.55rem 0.65rem; border-radius: 8px; font-size: 0.86rem; cursor: pointer; width: 100%; box-sizing: border-box; }
+  .results li button:hover, .results li button:focus-visible { background: var(--hover); }
+  .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.5rem; }
+  .chip { all: unset; font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: 99px; background: #f1f1f1; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip:hover { background: #e5e5e5; }
+  .route-line { margin: 0.3rem 0 0 4.5px; border-left: 2px dashed var(--line-2); height: 14px; }
+  .estimate { margin-top: 1rem; border-radius: 14px; background: var(--ink); color: #fff; padding: 1rem 1.1rem; display: none; }
+  .estimate .big { font-size: 2rem; font-weight: 780; letter-spacing: -0.04em; line-height: 1.1; }
+  .estimate .s { color: #a3a3a3; font-size: 0.82rem; }
+  .estimate .stats { display: flex; gap: 1.2rem; margin-top: 0.5rem; font-size: 0.88rem; }
+  .estimate .stats b { color: #fff; }
+  .hide { display: none !important; }
 </style>
 {% endblock %}
 {% block content %}
-<h1>Plan &amp; track a trip</h1>
-<p class="sub">Search the destination, pick the vehicle and purpose. Then start driving with GPS, schedule it, or log a trip you already made.</p>
+<div class="page-head">
+  <div><p class="eyebrow">One tap</p><h1>Log a trip</h1>
+    <p class="sub">Pick where you went. We work out the driving miles and what they're worth, then log it in one tap.</p></div>
+</div>
 
 <div class="planner">
-  <form class="card stack" method="post" id="planform" style="padding-top:0.4rem">
+  <form class="card stack" method="post" id="planform">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for f in ["origin", "origin_lat", "origin_lng", "destination", "dest_lat", "dest_lng"] %}<input type="hidden" name="{{ f }}" id="{{ f }}">{% endfor %}
 
     <div class="place">
       <label for="from_q">From</label>
-      <div class="bar">
-        <input id="from_q" type="text" placeholder="Search an address" autocomplete="off">
-        <button class="btn ghost small" type="button" id="from_go">Search</button>
-      </div>
-      <button class="btn ghost small" type="button" id="here" style="margin-top:0.4rem">📍 Use my current location</button>
-      <ul class="results" id="from_results" hidden></ul>
-      <div class="chosen" id="from_chosen"></div>
+      <div class="field"><span class="dotc"></span><input id="from_q" type="text" placeholder="Starting address" autocomplete="off" aria-describedby="from_help">
+        <button class="btn small ghost" type="button" id="here" title="Use my current location"><svg class="i"><use href="#i-map"/></svg></button></div>
+      <ul class="results hide" id="from_results"></ul>
     </div>
-
+    <div class="route-line"></div>
     <div class="place">
-      <label for="to_q">To</label>
-      <div class="bar">
-        <input id="to_q" type="text" placeholder="Destination address or place" autocomplete="off">
-        <button class="btn ghost small" type="button" id="to_go">Search</button>
-      </div>
-      <div class="small muted" style="margin-top:0.25rem">…or click the map to drop the destination.</div>
-      <ul class="results" id="to_results" hidden></ul>
-      <div class="chosen" id="to_chosen"></div>
+      <label for="to_q" style="margin-top:0.2rem">To</label>
+      <div class="field"><span class="dotc to"></span><input id="to_q" type="text" placeholder="Where did you go?" autocomplete="off"></div>
+      <ul class="results hide" id="to_results"></ul>
+      {% if recent_places %}<div class="chips" aria-label="Recent places">{% for p in recent_places %}<button type="button" class="chip" data-p="{{ p|tojson|forceescape }}">{{ p.label|short }}</button>{% endfor %}</div>{% endif %}
+      <div class="tiny faint" id="from_help" style="margin-top:0.4rem">Press Enter to search, or tap the map.</div>
     </div>
 
-    <div class="row2">
+    <div class="row2" style="margin-top:0.4rem">
       <div><label for="vehicle_id">Vehicle</label>
-        <select id="vehicle_id" name="vehicle_id">{% for v in vehicles %}<option value="{{ v.id }}" data-kind="{{ v.kind }}">{{ v.name }}</option>{% endfor %}</select></div>
+        <select id="vehicle_id" name="vehicle_id">{% for v in vehicles %}<option value="{{ v.id }}" data-kind="{{ v.kind }}" {{ "selected" if v.id == default_vehicle }}>{{ v.name }}</option>{% endfor %}</select></div>
       <div><label for="trip_date">Date</label><input id="trip_date" name="trip_date" type="date" value="{{ today }}"></div>
     </div>
 
-    <label>Type</label>
-    <div style="display:flex;gap:0.9rem;flex-wrap:wrap">
-      {% for k, l in [("business", "Business"), ("commuting", "Commuting"), ("personal", "Personal")] %}
-        <label class="check" style="margin:0"><input type="radio" name="kind" value="{{ k }}" {{ "checked" if k == "business" }}> {{ l }}</label>
+    <label>Trip type</label>
+    <div class="seg" role="radiogroup">
+      {% for k, l in [("business", "Business"), ("commuting", "Commute"), ("personal", "Personal")] %}
+        <label><input type="radio" name="kind" value="{{ k }}" {{ "checked" if k == "business" }}><span>{{ l }}</span></label>
       {% endfor %}
     </div>
 
     <label for="purpose">Business purpose</label>
-    <input id="purpose" name="purpose" type="text" placeholder="e.g. Deliver order #1042 to Acme">
+    <input id="purpose" name="purpose" type="text" placeholder="e.g. Deliver order #1042 to Acme" autocomplete="off">
+
+    <div class="row2" style="align-items:end">
+      <div><label for="tolls_parking">Tolls &amp; parking <span class="hint">($)</span></label><input id="tolls_parking" name="tolls_parking" type="text" inputmode="decimal" placeholder="0.00"></div>
+      <div><label class="check" style="margin-bottom:0.7rem !important"><input type="checkbox" name="round_trip" value="1" id="round_trip"> Round trip</label></div>
+    </div>
 
     <div class="estimate" id="estimate" aria-live="polite">
-      <div><span class="big" id="est_value"></span> <span class="small muted" id="est_rate"></span></div>
-      <div class="small" id="est_route"></div>
+      <div class="s" id="est_label">Money back</div>
+      <div class="big" id="est_value">…</div>
+      <div class="stats"><span><b id="est_miles">—</b> mi</span><span><b id="est_min">—</b> min</span></div>
+      <div class="s" id="est_rate" style="margin-top:0.35rem"></div>
     </div>
 
-    <div class="btns">
-      <button class="btn" type="submit" name="action" value="drive" id="b_drive" disabled>▶ Start driving now (GPS)</button>
-      <button class="btn ghost" type="submit" name="action" value="schedule" id="b_sched" disabled>Schedule this trip</button>
-      <button class="btn ghost" type="submit" name="action" value="log" id="b_log" disabled>Log as driven (use map miles)</button>
+    <div style="display:grid;gap:0.5rem;margin-top:1rem">
+      <button class="btn big block" type="submit" name="action" value="log" id="b_log" disabled><svg class="i"><use href="#i-check"/></svg>Log trip</button>
+      <button class="btn ghost block" type="submit" name="action" value="schedule" id="b_sched" disabled>Schedule for this date</button>
     </div>
-    <p class="small muted" style="margin-bottom:0">Prefer odometer readings? <a href="{{ url_for('new_trip') }}">Log by odometer</a>.</p>
+    <p class="tiny faint" style="margin:0.9rem 0 0">Miles come from the driving route. Have odometer readings? <a href="{{ url_for('new_trip') }}">Log by odometer</a>, the strongest record.</p>
   </form>
 
-  <div id="map" role="region" aria-label="Map"></div>
+  <div class="mapwrap"><div id="map" role="region" aria-label="Map"></div></div>
 </div>
-<p class="note">Map data © OpenStreetMap contributors. Address search: Nominatim. Driving distance: OSRM. All free services; please keep usage light.</p>
+<p class="note">Map © OpenStreetMap contributors · address search by Nominatim · driving distance by OSRM. Free services: please keep usage light.</p>
+{% endblock %}
 
+{% block scripts %}
 <script>
   const $ = id => document.getElementById(id);
-  const depot = {{ depot|tojson }};
-  const map = L.map("map").setView(depot ? [depot.lat, depot.lng] : [40.7959, -74.3149], 11);
+  const start = {{ start|tojson }};
+  const map = L.map("map", { zoomControl: true }).setView(start ? [start.lat, start.lng] : [40.7959, -74.3149], 11);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(map);
+  const icon = cls => L.divIcon({ className: "", html: `<div class="pin ${cls}"></div>`, iconSize: [22, 22], iconAnchor: cls === "to" ? [11, 22] : [9, 9] });
 
-  const pts = { from: null, to: null };
-  const markers = { from: null, to: null };
-  let line = null, routeMiles = null;
+  const pts = { from: null, to: null }, markers = {};
+  let line = null, halo = null, route = null, rate = null;
 
   function setPlace(which, p) {
     pts[which] = p;
     const pre = which === "from" ? "origin" : "dest";
-    $(pre === "origin" ? "origin" : "destination").value = p.label;
+    $(which === "from" ? "origin" : "destination").value = p.label;
     $(pre + "_lat").value = p.lat; $(pre + "_lng").value = p.lng;
-    $(which + "_chosen").textContent = "✓ " + p.label;
-    $(which + "_results").hidden = true;
+    $(which + "_q").value = p.label;
+    $(which + "_results").classList.add("hide");
     if (markers[which]) markers[which].remove();
-    markers[which] = L.marker([p.lat, p.lng], { title: which === "from" ? "Start" : "Destination" })
-      .addTo(map).bindTooltip(which === "from" ? "Start" : "Destination");
+    markers[which] = L.marker([p.lat, p.lng], { icon: icon(which === "from" ? "" : "to"), keyboard: false }).addTo(map);
+    if (!pts.from || !pts.to) map.setView([p.lat, p.lng], Math.max(map.getZoom(), 13));
     updateRoute();
   }
 
   async function search(which) {
-    const q = $(which + "_q").value.trim();
-    const box = $(which + "_results");
+    const q = $(which + "_q").value.trim(), box = $(which + "_results");
     if (q.length < 3) return;
-    box.hidden = false; box.innerHTML = "<li class='small muted' style='padding:0.45rem 0.6rem'>Searching…</li>";
-    const r = await fetch("/api/geocode?q=" + encodeURIComponent(q));
-    const d = await r.json();
+    box.classList.remove("hide"); box.innerHTML = "<li class='small muted' style='padding:0.55rem'>Searching…</li>";
+    let d;
+    try { d = await (await fetch("/api/geocode?q=" + encodeURIComponent(q))).json(); }
+    catch { d = { error: "Couldn't reach the server." }; }
     box.innerHTML = "";
     if (d.error || !d.results.length) {
-      box.innerHTML = "<li class='small muted' style='padding:0.45rem 0.6rem'></li>";
-      box.firstChild.textContent = d.error || "No matches. Try adding the town and state.";
-      return;
+      const li = document.createElement("li"); li.className = "small muted"; li.style.padding = "0.55rem";
+      li.textContent = d.error || "No matches. Add the town and state."; box.append(li); return;
     }
-    for (const res of d.results) {
+    for (const r of d.results) {
       const li = document.createElement("li"), b = document.createElement("button");
-      b.type = "button"; b.textContent = res.label; b.onclick = () => setPlace(which, res);
+      b.type = "button"; b.textContent = r.label; b.onclick = () => setPlace(which, r);
       li.append(b); box.append(li);
     }
   }
   for (const w of ["from", "to"]) {
-    $(w + "_go").onclick = () => search(w);
     $(w + "_q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); search(w); } });
+    $(w + "_q").addEventListener("input", () => { if (pts[w] && $(w + "_q").value !== pts[w].label) { pts[w] = null; updateRoute(); } });
   }
+  document.addEventListener("click", e => { if (!e.target.closest(".place")) document.querySelectorAll(".results").forEach(r => r.classList.add("hide")); });
+  document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => setPlace("to", JSON.parse(c.dataset.p))));
 
   async function labelFor(lat, lng) {
-    try { const r = await fetch(`/api/reverse?lat=${lat}&lng=${lng}`); const d = await r.json(); return d.label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`; }
+    try { const d = await (await fetch(`/api/reverse?lat=${lat}&lng=${lng}`)).json(); return d.label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`; }
     catch { return `${lat.toFixed(5)}, ${lng.toFixed(5)}`; }
   }
   $("here").onclick = () => {
-    if (!navigator.geolocation) { $("from_chosen").textContent = "This browser can't share location."; return; }
-    $("from_chosen").textContent = "Finding you…";
+    if (!navigator.geolocation) return;
+    $("from_q").value = "Finding you…";
     navigator.geolocation.getCurrentPosition(async pos => {
       const { latitude: lat, longitude: lng } = pos.coords;
       setPlace("from", { lat, lng, label: await labelFor(lat, lng) });
-      map.setView([lat, lng], 13);
-    }, err => { $("from_chosen").textContent = "Couldn't get your location (" + err.message + ")."; },
+    }, () => { $("from_q").value = ""; $("from_q").placeholder = "Couldn't get your location: type an address"; },
     { enableHighAccuracy: true, timeout: 15000 });
   };
   map.on("click", async e => {
@@ -155,37 +177,48 @@
     setPlace(pts.from ? "to" : "from", { lat, lng, label: await labelFor(lat, lng) });
   });
 
-  function isBusiness() { return document.querySelector("input[name=kind]:checked").value === "business"; }
-  function standardRateVehicle() { return $("vehicle_id").selectedOptions[0].dataset.kind !== "heavy truck"; }
+  const kind = () => document.querySelector("input[name=kind]:checked").value;
+  const heavy = () => $("vehicle_id").selectedOptions[0].dataset.kind === "heavy truck";
+  const tolls = () => Math.max(0, parseFloat(($("tolls_parking").value || "0").replace(/[$,]/g, "")) || 0);
 
   async function updateRoute() {
     const ready = pts.from && pts.to;
-    for (const b of ["b_drive", "b_sched", "b_log"]) $(b).disabled = !ready;
-    if (!ready) return;
-    $("estimate").style.display = "block"; $("est_value").textContent = "…"; $("est_route").textContent = "Finding the driving route…";
-    const r = await fetch(`/api/route?from=${pts.from.lat},${pts.from.lng}&to=${pts.to.lat},${pts.to.lng}&date=${$("trip_date").value}`);
-    const d = await r.json();
-    if (d.error) { $("est_value").textContent = ""; $("est_route").textContent = d.error; for (const b of ["b_drive", "b_sched", "b_log"]) $(b).disabled = true; return; }
-    routeMiles = d.miles;
-    if (line) line.remove();
-    line = L.polyline(d.line, { color: "#0f6e56", weight: 5, opacity: 0.8 }).addTo(map);
-    map.fitBounds(line.getBounds(), { padding: [30, 30] });
-    $("est_route").textContent = `${d.miles} miles · about ${d.minutes} min driving`;
-    window._rate = d.rate;
+    $("b_log").disabled = $("b_sched").disabled = !ready;
+    if (!ready) { $("estimate").style.display = "none"; if (line) { line.remove(); halo.remove(); line = null; } return; }
+    $("estimate").style.display = "block"; $("est_value").textContent = "…"; $("est_rate").textContent = "Finding the driving route…";
+    let d;
+    try { d = await (await fetch(`/api/route?from=${pts.from.lat},${pts.from.lng}&to=${pts.to.lat},${pts.to.lng}&date=${$("trip_date").value}`)).json(); }
+    catch { d = { error: "Couldn't reach the server." }; }
+    if (d.error) { $("est_value").textContent = "—"; $("est_rate").textContent = d.error; $("b_log").disabled = $("b_sched").disabled = true; return; }
+    route = d; rate = d.rate;
+    if (line) { line.remove(); halo.remove(); }
+    halo = L.polyline(d.line, { color: "#fff", weight: 9, opacity: 0.9 }).addTo(map);
+    line = L.polyline(d.line, { color: "#0a0a0a", weight: 5 }).addTo(map);
+    map.fitBounds(line.getBounds(), { padding: [40, 40] });
     showValue();
   }
   function showValue() {
-    if (routeMiles == null) return;
-    if (!isBusiness()) { $("est_value").textContent = "$0"; $("est_rate").textContent = "only business miles count"; return; }
-    if (!standardRateVehicle()) { $("est_value").textContent = "—"; $("est_rate").textContent = "heavy trucks deduct actual expenses, not the standard rate"; return; }
-    if (!window._rate) { $("est_value").textContent = "—"; $("est_rate").textContent = "no IRS rate set for that date"; return; }
-    $("est_value").textContent = "$" + (routeMiles * window._rate).toFixed(2);
-    $("est_rate").textContent = `back at the IRS rate of ${(window._rate * 100).toFixed(1)}¢/mile`;
+    if (!route) return;
+    const mult = $("round_trip").checked ? 2 : 1, miles = Math.round(route.miles * mult * 10) / 10;
+    $("est_miles").textContent = miles; $("est_min").textContent = route.minutes * mult;
+    if (kind() !== "business") { $("est_value").textContent = "$0.00"; $("est_rate").textContent = "Only business miles count."; return; }
+    if (heavy()) { $("est_value").textContent = "—"; $("est_rate").textContent = "Heavy trucks deduct actual expenses, not the standard rate."; return; }
+    if (!rate) { $("est_value").textContent = "—"; $("est_rate").textContent = "No IRS rate set for that date."; return; }
+    $("est_value").textContent = "$" + (miles * rate + tolls()).toFixed(2);
+    $("est_rate").textContent = `${miles} mi × ${(rate * 100).toFixed(1)}¢ IRS rate` + (tolls() ? ` + $${tolls().toFixed(2)} tolls & parking` : "");
   }
   document.querySelectorAll("input[name=kind]").forEach(r => r.addEventListener("change", showValue));
-  $("vehicle_id").addEventListener("change", showValue);
+  ["vehicle_id", "round_trip"].forEach(id => $(id).addEventListener("change", showValue));
+  $("tolls_parking").addEventListener("input", showValue);
   $("trip_date").addEventListener("change", updateRoute);
-
-  if (depot) setPlace("from", depot);
+  $("planform").addEventListener("submit", e => {
+    const action = e.submitter && e.submitter.value;
+    if (kind() === "business" && $("purpose").value.trim().length < 3) {
+      e.preventDefault(); $("purpose").focus(); $("purpose").placeholder = "Add the business purpose first (the IRS asks for it)"; return;
+    }
+    if (e.submitter) { e.submitter.disabled = true; e.submitter.textContent = action === "schedule" ? "Scheduling…" : "Logging…";
+      const h = document.createElement("input"); h.type = "hidden"; h.name = "action"; h.value = action; e.target.append(h); }
+  });
+  if (start) setPlace("from", start);
 </script>
 {% endblock %}

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 import auth
 import db
 
-DEV_EMAIL = "dev@milelog.test"
+DEV_EMAIL = "dev@rollback.test"
 ORG_NAME = "Demo Logistics (sample data)"
 
 PLACES = {
@@ -70,46 +70,53 @@ def ensure_demo(password: str | None = None) -> dict:
         return existing
     password = password or secrets.token_urlsafe(12)
     org_id = db.create_org(ORG_NAME, is_demo=True)
+    db.update_org(org_id, legal_name="Demo Logistics LLC (sample)", owner_name="Sample Owner",
+                  address="Livingston, NJ (sample)")
     db.create_user(org_id, DEV_EMAIL, auth.hash_password(password))
-    dev_password_file().write_text(f"{DEV_EMAIL}\n{password}\n")
-    dev_password_file().chmod(0o600)
+    try:
+        dev_password_file().parent.mkdir(parents=True, exist_ok=True)
+        dev_password_file().write_text(f"{DEV_EMAIL}\n{password}\n")
+        dev_password_file().chmod(0o600)
+    except OSError:
+        pass  # read-only disk on some hosts; the demo button doesn't need the password
 
     rng = random.Random(42)  # same sample data every time
     today = date.today()
     year_start = date(today.year, 1, 1)
-    v_ids = []
+    rows: list[dict] = []
     for spec in VEHICLES:
+        spec = dict(spec)
         start = spec.pop("start")
         vid = db.save_vehicle(org_id, spec)
-        spec["start"] = start
-        v_ids.append((vid, spec))
-
-    for vid, spec in v_ids:
-        odo = spec["start"]
+        odo = start
         d = year_start
         while d < today:
             d += timedelta(days=1)
-            if d.weekday() >= 5 or rng.random() < 0.25:
+            heavy = spec["kind"] == "heavy truck"
+            # Vans and the pickup run weekdays; the rig runs some Saturdays, so there's never a
+            # day with 5 vehicles out (which would trigger the IRS fleet rule).
+            if heavy != (d.weekday() == 5) or (not heavy and d.weekday() == 6) or rng.random() < (0.5 if heavy else 0.25):
                 continue
-            if spec["kind"] == "heavy truck" and rng.random() < 0.85:
-                continue  # the rig only runs now and then
             if spec.get("used_by_owner") and rng.random() < 0.5:
-                odo = _trip(org_id, vid, d, "commuting", "home", "depot", 7.5, odo, "")
+                odo = _trip(rows, vid, d, "commuting", "home", "depot", 7.5, odo, "", rng)
             stop = rng.choice(list(LEG_MILES))
             for leg in (("depot", stop), (stop, "depot")):
                 purpose = PURPOSES[stop].format(c=rng.choice(CUSTOMERS))
                 if leg[0] != "depot":
                     purpose = "Return to depot after " + purpose[0].lower() + purpose[1:]
-                odo = _trip(org_id, vid, d, "business", leg[0], leg[1], LEG_MILES[stop], odo, purpose,
+                odo = _trip(rows, vid, d, "business", leg[0], leg[1], LEG_MILES[stop], odo, purpose, rng,
                             tolls=rng.choice([0, 0, 0, 2.5, 4.75]) if stop in ("jc", "port", "ewr") else 0)
             if spec.get("personal_use_off_duty") and rng.random() < 0.3:
-                odo = _trip(org_id, vid, d, "personal", "depot", "montclair", 12.0, odo, "")
-        db.save_vehicle_year(vid, today.year, spec["start"], None)
+                odo = _trip(rows, vid, d, "personal", "depot", "montclair", 12.0, odo, "", rng)
+        db.save_vehicle_year(vid, today.year, start, None)
+        if spec["name"] == "Transit 1":
+            transit = vid
+    db.bulk_insert_trips(org_id, rows, DEV_EMAIL)
 
     # Two scheduled trips for the coming days.
     for days, stop in ((1, "paramus"), (2, "edison")):
         a, b = PLACES["depot"], PLACES[stop]
-        db.add_trip(org_id, dict(vehicle_id=v_ids[0][0], trip_date=(today + timedelta(days=days)).isoformat(),
+        db.add_trip(org_id, dict(vehicle_id=transit, trip_date=(today + timedelta(days=days)).isoformat(),
                                  kind="business", status="planned", miles=0, miles_source="route",
                                  route_miles=LEG_MILES[stop], origin=a[0], destination=b[0],
                                  origin_lat=a[1], origin_lng=a[2], dest_lat=b[1], dest_lng=b[2],
@@ -118,12 +125,16 @@ def ensure_demo(password: str | None = None) -> dict:
     return db.user_by_email(DEV_EMAIL)
 
 
-def _trip(org_id, vid, d, kind, a, b, miles, odo, purpose, tolls=0.0) -> int:
-    end = odo + max(1, round(miles))
+def _trip(rows, vid, d, kind, a, b, miles, odo, purpose, rng, tolls=0.0) -> int:
     pa, pb = PLACES[a], PLACES[b]
-    db.add_trip(org_id, dict(vehicle_id=vid, trip_date=d.isoformat(), kind=kind, status="completed",
-                             miles=end - odo, miles_source="odometer", start_odometer=odo, end_odometer=end,
-                             origin=pa[0], destination=pb[0], origin_lat=pa[1], origin_lng=pa[2],
-                             dest_lat=pb[1], dest_lng=pb[2], purpose=purpose,
-                             tolls_parking_cents=round(tolls * 100)), DEV_EMAIL)
+    end = odo + max(1, round(miles))
+    row = dict(vehicle_id=vid, trip_date=d.isoformat(), kind=kind, status="completed",
+               origin=pa[0], destination=pb[0], origin_lat=pa[1], origin_lng=pa[2],
+               dest_lat=pb[1], dest_lng=pb[2], purpose=purpose, tolls_parking_cents=round(tolls * 100),
+               completed_at=d.isoformat() + "T18:00:00+00:00", route_miles=miles)
+    if rng.random() < 0.35:   # logged in one click from the map
+        row.update(miles=miles, miles_source="route")
+    else:                     # logged with odometer readings
+        row.update(miles=end - odo, miles_source="odometer", start_odometer=odo, end_odometer=end)
+    rows.append(row)
     return end

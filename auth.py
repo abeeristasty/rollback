@@ -3,6 +3,7 @@
 """
 
 import functools
+import os
 import secrets
 import time
 
@@ -36,7 +37,13 @@ def verify(email: str, password: str):
 
 # ---------- throttling ----------
 
+# Railway's proxy puts the visitor's address in X-Real-IP (and visitors can't set it).
+TRUST_X_REAL_IP = bool(os.environ.get("RAILWAY_ENVIRONMENT_NAME") or os.environ.get("TRUST_X_REAL_IP"))
+
+
 def _client_ip() -> str:
+    if TRUST_X_REAL_IP and request.headers.get("X-Real-IP"):
+        return request.headers["X-Real-IP"]
     return request.remote_addr or "?"
 
 
@@ -62,13 +69,20 @@ def clear_failures() -> None:
 
 # ---------- sessions ----------
 
-def log_in(user) -> None:
+def log_in(user, remember: bool = True) -> None:
+    """remember=True keeps the login for 30 days; False ends it when the browser closes."""
     session.clear()  # new session on login
-    session.permanent = True
+    session.permanent = remember
     session["user"] = user["email"]
     session["uid"] = user["id"]
     session["org"] = user["org_id"]
     session["csrf"] = secrets.token_urlsafe(32)
+    session["demo"] = bool(db.org(user["org_id"])["is_demo"])
+    db.touch_login(user["id"])
+
+
+def is_demo_session() -> bool:
+    return bool(session.get("demo"))
 
 
 def log_out() -> None:

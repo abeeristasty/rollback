@@ -2,102 +2,127 @@
 {% block title %}Dashboard{% endblock %}
 {% block head %}
 <style>
-  .hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 0.75rem; }
-  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
-  .money { background: var(--accent); color: #fff; border-radius: 12px; padding: 1.1rem 1.25rem; }
-  .money .n { font-size: 2.4rem; font-weight: 800; letter-spacing: -0.01em; }
-  .money .l { opacity: 0.9; }
-  .money .s { font-size: 0.82rem; opacity: 0.85; margin-top: 0.5rem; }
-  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-  td .value { color: var(--accent); font-weight: 650; }
+  .hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.85rem; margin-bottom: 0.85rem; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
+  .bank { background: var(--ink); color: #fff; border-radius: 18px; padding: 1.5rem 1.6rem; position: relative; overflow: hidden; }
+  .bank::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; border: 36px solid #ffffff0d; }
+  .bank .l { color: #a3a3a3; font-size: 0.9rem; font-weight: 520; }
+  .bank .n { font-size: clamp(2.4rem, 5vw, 3.4rem); font-weight: 780; letter-spacing: -0.045em; line-height: 1.05; margin: 0.35rem 0 0.2rem; font-variant-numeric: tabular-nums; }
+  .bank .s { color: #a3a3a3; font-size: 0.82rem; max-width: 52ch; }
+  .bank .row { display: flex; gap: 1.6rem; margin-top: 1.2rem; flex-wrap: wrap; }
+  .bank .row b { display: block; font-size: 1.15rem; color: #fff; letter-spacing: -0.02em; }
+  .bank .row span { color: #a3a3a3; font-size: 0.8rem; }
+  .bank .btn { background: #fff; color: var(--ink); border-color: #fff; margin-top: 1.3rem; }
+  .side-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; }
+  .trip-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1.1rem; border-bottom: 1px solid var(--line); }
+  .trip-row:last-child { border-bottom: 0; }
+  .trip-row .when { width: 3.2rem; text-align: center; flex: none; }
+  .trip-row .when b { display: block; font-size: 1.15rem; letter-spacing: -0.02em; line-height: 1.1; }
+  .trip-row .when span { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .trip-row .what { flex: 1; min-width: 0; }
+  .trip-row .what .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip-row .what .d { color: var(--muted); font-size: 0.83rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip-row .amt { text-align: right; flex: none; }
+  .trip-row .amt b { display: block; font-variant-numeric: tabular-nums; }
+  .trip-row form { flex: none; }
+  .bar { height: 6px; border-radius: 9px; background: #eee; overflow: hidden; margin-top: 0.4rem; }
+  .bar i { display: block; height: 100%; background: var(--ink); }
 </style>
 {% endblock %}
 {% block content %}
-{% if is_demo %}<div class="warn" style="margin-top:0">This is the <b>demo fleet</b> with sample data. Log out and create an account to track your own.</div>{% endif %}
-<div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap;margin-bottom:0.75rem">
-  <div><h1>{{ year }} so far</h1></div>
-  <div style="display:flex;gap:0.5rem"><a class="btn" href="{{ url_for('plan') }}">+ Plan or track a trip</a>
-    <a class="btn ghost" href="{{ url_for('new_trip') }}">Log by odometer</a></div>
+<div class="page-head">
+  <div><p class="eyebrow">{{ year }} so far</p><h1>{{ business_name }}</h1></div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log a trip</a>
+    <a class="btn ghost" href="{{ url_for('new_trip') }}">Log by odometer</a>
+  </div>
 </div>
 
 <div class="hero">
-  <div class="money">
-    <div class="l">Money back on {{ "{:,}".format(totals.business) }} business miles</div>
+  <div class="bank">
+    <div class="l">Money back this year</div>
     <div class="n">{{ money_back|money }}</div>
-    <div class="s">At the IRS standard mileage rate{% if rate %} (now {{ (rate * 100)|round(1) }}¢/mile){% endif %}, plus tolls and parking.
-      It's what you can deduct on your taxes, or reimburse drivers tax-free; your actual tax saving depends on your tax bracket.</div>
+    <div class="s">{{ "{:,}".format(totals.business) }} business miles at the IRS standard rate{% if rate %} ({{ (rate * 100)|round(1) }}¢/mile now){% endif %}, plus tolls and parking. It's what you can deduct or reimburse tax-free; your actual tax saving depends on your bracket.</div>
+    <div class="row">
+      <div><b>{{ month_value|money }}</b><span>this month · {{ month_trips }} trips</span></div>
+      <div><b>{{ totals.trips }}</b><span>trips logged</span></div>
+      <div><b>{{ vehicles|length }}</b><span>vehicles</span></div>
+    </div>
+    <a class="btn" href="{{ url_for('reports') }}"><svg class="i"><use href="#i-file"/></svg>IRS report</a>
   </div>
-  <div class="mini">
-    <div class="card stat"><div class="n">{{ totals.trips }}</div><div class="l">trips logged</div></div>
-    <div class="card stat"><div class="n">{{ vehicles|length }}</div><div class="l">vehicles in fleet</div></div>
-    <div class="card stat"><div class="n">{{ "{:,}".format(totals.commuting) }}</div><div class="l">commuting miles (not deductible)</div></div>
-    <div class="card stat"><div class="n">{{ upcoming|length }}</div><div class="l">scheduled trips</div></div>
+  <div class="side-stats">
+    <div class="card stat"><div class="l">Business miles</div><div class="n">{{ "{:,}".format(totals.business) }}</div></div>
+    <div class="card stat"><div class="l">Commuting</div><div class="n">{{ "{:,}".format(totals.commuting) }}</div><div class="s">not deductible</div></div>
+    <div class="card stat"><div class="l">Scheduled</div><div class="n">{{ upcoming|length }}</div><div class="s">upcoming trips</div></div>
+    <div class="card stat"><div class="l">IRS rate</div><div class="n">{{ (rate * 100)|round(1) if rate else "—" }}<span class="small muted">¢</span></div><div class="s">per business mile</div></div>
   </div>
 </div>
 
 {% if report.fleet_days %}
-  <div class="warn"><b>Fleet rule check:</b> {{ report.fleet_days|length }} day(s) this year had business trips in 5 or more
-    vehicles. If 5+ were on the road <i>at the same time</i>, the IRS doesn't allow the standard mileage rate for any of them.
-    <a href="{{ url_for('reports') }}">See IRS reports</a>.</div>
+  <div class="warn"><b>Fleet rule:</b> {{ report.fleet_days|length }} day(s) this year had business trips in 5+ vehicles. If 5 or more were on the road at the same time, the IRS doesn't allow the standard rate for any of them. <a href="{{ url_for('reports') }}">Details</a></div>
 {% endif %}
 {% for h in report.hvut if h.status != "under" %}
-  <div class="warn"><b>Form 2290:</b> {{ h.vehicle.name }} has {{ "{:,}".format(h.miles) }} miles in the
-    {{ h.start.strftime("%b %Y") }}–{{ h.end.strftime("%b %Y") }} period
-    ({{ "over" if h.status == "over" else "close to" }} the {{ "{:,}".format(h.limit) }}-mile suspension limit).</div>
+  <div class="warn"><b>Form 2290:</b> {{ h.vehicle.name }} has {{ "{:,}".format(h.miles) }} miles in the {{ h.start.strftime("%b %Y") }}–{{ h.end.strftime("%b %Y") }} period ({{ "over" if h.status == "over" else "close to" }} the {{ "{:,}".format(h.limit) }}-mile limit).</div>
 {% endfor %}
 
 {% if upcoming %}
 <h2>Scheduled</h2>
-<div class="table-wrap"><table>
-  <thead><tr><th>Date</th><th>Vehicle</th><th>Route</th><th class="num">Map miles</th><th class="num">Est. back</th><th></th></tr></thead>
-  <tbody>{% for t in upcoming %}
-    <tr><td>{{ t.trip_date }}{% if t.status == "driving" %} <span class="pill business">driving</span>{% endif %}</td><td>{{ t.vehicle_name }}</td>
-      <td>{{ t.origin.split(",")[0] }} → {{ t.destination.split(",")[0] }}<div class="small muted">{{ t.purpose }}</div></td>
-      <td class="num">{{ t.route_miles|mi }}</td><td class="num"><span class="value">{{ t.value|money }}</span></td>
-      <td><a class="btn small" href="{{ url_for('drive', trip_id=t.id) }}">{{ "Resume" if t.status == "driving" else "Start" }}</a></td></tr>
-  {% endfor %}</tbody>
-</table></div>
-{% endif %}
-
-<h2>By vehicle</h2>
-<div class="table-wrap"><table>
-  <thead><tr><th>Vehicle</th><th class="num">Business mi</th><th class="num">Commuting mi</th><th class="num">Business use</th><th class="num">Money back</th></tr></thead>
-  <tbody>
-  {% for s in report.summaries %}
-    <tr>
-      <td><b>{{ s.vehicle.name }}</b> <span class="muted small">{{ s.vehicle.model_year }} {{ s.vehicle.make }} {{ s.vehicle.model }}</span>
-        {% if s.warnings %}<div class="small" style="color:var(--warn)">⚠ {{ s.warnings|length }} thing(s) to check for the IRS report</div>{% endif %}</td>
-      <td class="num">{{ "{:,}".format(s.business) }}</td>
-      <td class="num">{{ "{:,}".format(s.commuting) }}</td>
-      <td class="num">{{ s.business_pct }}%{% if not s.total_known %}*{% endif %}</td>
-      <td class="num"><b>{{ s.standard_deduction|money }}</b></td>
-    </tr>
-  {% else %}
-    <tr><td colspan="5" class="muted">No vehicles yet. <a href="{{ url_for('onboarding') }}">Register your fleet</a>.</td></tr>
+<div class="card flush">
+  {% for t in upcoming %}
+    <div class="trip-row">
+      <div class="when"><b>{{ t.trip_date[8:]|int }}</b><span>{{ ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][t.trip_date[5:7]|int - 1] }}</span></div>
+      <div class="what"><div class="t">{{ t.origin|short }} → {{ t.destination|short }}</div><div class="d">{{ t.vehicle_name }} · {{ t.route_miles|mi }} mi · {{ t.purpose }}</div></div>
+      <div class="amt"><b class="money">{{ t.value|money }}</b><span class="tiny muted">est. back</span></div>
+      <form method="post" action="{{ url_for('complete_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn small" type="submit" title="Log this trip now"><svg class="i"><use href="#i-check"/></svg>Log it</button></form>
+      <form method="post" action="{{ url_for('cancel_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn small ghost" type="submit" title="Cancel">✕</button></form>
+    </div>
   {% endfor %}
-  </tbody>
-</table></div>
-{% if report.summaries|selectattr("total_known", "false")|list %}
-  <p class="small muted">* Estimated until the vehicle's Jan 1 and Dec 31 odometer readings are entered (Fleet page).</p>
+</div>
 {% endif %}
 
 <h2>Recent trips</h2>
 {% if recent %}
-<div class="table-wrap"><table>
-  <thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th class="num">Miles</th><th>Route</th><th class="num">Money back</th></tr></thead>
-  <tbody>
+<div class="card flush">
   {% for t in recent %}
-    <tr>
-      <td>{{ t.trip_date }}</td><td>{{ t.vehicle_name }}</td>
-      <td><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
-      <td class="num">{{ t.miles|mi }}<div class="small muted">{{ sources[t.miles_source] }}</div></td>
-      <td>{{ t.origin.split(",")[0] }} → {{ t.destination.split(",")[0] }}<div class="small muted">{{ t.purpose }}</div></td>
-      <td class="num"><span class="value">{{ t.value|money }}</span></td>
-    </tr>
+    <div class="trip-row">
+      <div class="when"><b>{{ t.trip_date[8:]|int }}</b><span>{{ ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][t.trip_date[5:7]|int - 1] }}</span></div>
+      <div class="what"><div class="t">{{ t.origin|short }} → {{ t.destination|short }}</div>
+        <div class="d"><span class="pill {{ t.kind }}" style="height:18px;font-size:0.68rem">{{ t.kind }}</span> {{ t.vehicle_name }} · {{ t.miles|mi }} mi{% if t.purpose %} · {{ t.purpose }}{% endif %}</div></div>
+      <div class="amt"><b class="money">{{ t.value|money if t.value is not none else "—" }}</b></div>
+      {% if t.dest_lat is not none %}
+      <form method="post" action="{{ url_for('repeat_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn small ghost" type="submit" title="Log this route again today"><svg class="i"><use href="#i-repeat"/></svg><span class="hide-sm">Again</span></button></form>
+      {% endif %}
+    </div>
   {% endfor %}
-  </tbody>
-</table></div>
+</div>
+<p class="small"><a href="{{ url_for('trip_list') }}">See all trips →</a></p>
 {% else %}
-  <p class="muted">No trips yet. <a href="{{ url_for('plan') }}">Plan the first one on the map</a>.</p>
+  <div class="card" style="text-align:center;padding:2rem">
+    <p style="margin:0 0 1rem" class="muted">No trips yet.</p>
+    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log your first trip</a>
+  </div>
+{% endif %}
+
+<h2>By vehicle</h2>
+<div class="grid">
+  {% for s in report.summaries %}
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:baseline">
+        <b>{{ s.vehicle.name }}</b><b class="money">{{ s.standard_deduction|money }}</b>
+      </div>
+      <div class="small muted">{{ s.vehicle.model_year }} {{ s.vehicle.make }} {{ s.vehicle.model }}</div>
+      <div class="small" style="margin-top:0.6rem">{{ "{:,}".format(s.business) }} business mi · {{ s.business_pct }}% business use{% if not s.total_known %}*{% endif %}</div>
+      <div class="bar"><i style="width:{{ [s.business_pct, 100]|min }}%"></i></div>
+      {% if s.warnings %}<div class="tiny" style="color:var(--warn);margin-top:0.5rem">⚠ {{ s.warnings|length }} thing(s) to check for the IRS report</div>{% endif %}
+    </div>
+  {% else %}
+    <div class="card"><span class="muted">No vehicles yet.</span> <a href="{{ url_for('onboarding') }}">Register your fleet</a></div>
+  {% endfor %}
+</div>
+{% if report.summaries|selectattr("total_known", "false")|list %}
+  <p class="tiny faint">* Estimated until Jan 1 and Dec 31 odometer readings are entered on the Fleet page.</p>
 {% endif %}
 {% endblock %}

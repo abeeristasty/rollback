@@ -2,94 +2,207 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
-  <title>{% block title %}{% endblock %} · {{ portal_name }}</title>
+  <meta name="theme-color" content="#0a0a0a">
+  <title>{% block title %}{% endblock %} · {{ app_name }}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Cpath d='M9 22V10h7.5a4 4 0 0 1 0 8H9m7-0 6 4' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <style>
     :root {
       color-scheme: light;
-      --ink: #172026; --muted: #5b6670; --line: #e1e5e9; --bg: #f5f7f8; --card: #fff;
-      --accent: #0f6e56; --accent-soft: #e3f3ee; --warn: #8a5a00; --warn-bg: #fff4dc; --bad: #a3261b; --bad-bg: #fdecea;
+      --bg: #f7f7f7; --surface: #fff; --ink: #0a0a0a; --ink-2: #262626; --muted: #737373; --faint: #a3a3a3;
+      --line: #ebebeb; --line-2: #dedede; --hover: #f4f4f4;
+      --money: #15803d; --money-bg: #ecfdf3; --warn: #92400e; --warn-bg: #fffbeb; --warn-line: #fde68a;
+      --bad: #b91c1c; --bad-bg: #fef2f2; --bad-line: #fecaca;
+      --r: 14px; --r-sm: 10px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 1px 1px rgba(0,0,0,.02);
+      --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
-    a { color: var(--accent); }
-    .topbar { background: var(--ink); color: #fff; }
-    .topbar .inner, nav.tabs .inner, main { max-width: 1100px; margin: 0 auto; padding-left: 1.25rem; padding-right: 1.25rem; }
-    .topbar .inner { padding-top: 0.7rem; padding-bottom: 0.7rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-    .brand { font-weight: 750; }
-    .brand small { font-weight: 400; color: #b7c1c8; margin-left: 0.5rem; }
-    .who { display: flex; align-items: center; gap: 0.75rem; font-size: 0.88rem; color: #d3d9de; }
-    .who button { background: transparent; color: #fff; border: 1px solid #5b6670; border-radius: 6px; padding: 0.3rem 0.65rem; font: inherit; cursor: pointer; }
-    nav.tabs { background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto; }
-    nav.tabs .inner { display: flex; gap: 0.15rem; }
-    nav.tabs a { padding: 0.75rem 0.85rem; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; font-weight: 560; white-space: nowrap; }
-    nav.tabs a.active { color: var(--ink); border-bottom-color: var(--accent); }
-    main { padding-top: 1.25rem; padding-bottom: 3rem; }
-    h1 { font-size: 1.45rem; margin: 0 0 0.25rem; }
-    h2 { font-size: 1.1rem; margin: 1.5rem 0 0.6rem; }
-    .sub { color: var(--muted); margin: 0 0 1rem; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; }
-    .grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
-    .stat .n { font-size: 1.6rem; font-weight: 750; }
-    .stat .l { color: var(--muted); font-size: 0.85rem; }
-    table { width: 100%; border-collapse: collapse; background: var(--card); }
-    th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 0.9rem; }
-    th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); font-weight: 650; }
-    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
-    .table-wrap table { border: 0; }
-    .pill { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 99px; font-size: 0.78rem; font-weight: 650; background: #eef1f3; }
-    .pill.business { background: var(--accent-soft); color: var(--accent); }
-    .pill.commuting { background: #e8eefc; color: #2a4aa8; }
-    .pill.personal { background: #f1eef8; color: #5a3d99; }
-    .btn { display: inline-block; padding: 0.55rem 0.95rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
-    .btn.ghost { background: transparent; color: var(--accent); }
-    .btn.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
-    .btn.small { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
-    .flash { background: var(--accent-soft); border: 1px solid #b9e0d3; border-radius: 8px; padding: 0.6rem 0.8rem; margin-bottom: 1rem; }
-    .warn { background: var(--warn-bg); border: 1px solid #f0d9a6; color: #4d3500; border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.5rem 0; font-size: 0.9rem; }
-    .errors { background: var(--bad-bg); border: 1px solid #f2c2bb; border-radius: 8px; padding: 0.6rem 0.8rem 0.6rem 2rem; margin-bottom: 1rem; }
-    form.stack label { display: block; font-weight: 600; font-size: 0.88rem; margin: 0.85rem 0 0.3rem; }
-    form.stack .hint { font-weight: 400; color: var(--muted); }
-    input[type=text], input[type=date], input[type=number], input[type=email], select, textarea {
-      width: 100%; padding: 0.6rem 0.7rem; border: 1px solid #c6cdd3; border-radius: 8px; font: inherit; background: #fff; }
-    input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-    .check { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.6rem 0; font-weight: 400 !important; }
-    .check input { margin-top: 0.25rem; }
-    .muted { color: var(--muted); }
-    .small { font-size: 0.85rem; }
-    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 1.2rem; }
-    .note { font-size: 0.82rem; color: var(--muted); margin-top: 1.5rem; }
-    @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } .brand small { display: none; } }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; font: 15px/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+    a { color: var(--ink); text-underline-offset: 3px; }
+    svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* ---------- shell ---------- */
+    .shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+    .side { position: sticky; top: 0; height: 100vh; background: var(--ink); color: #fff; display: flex; flex-direction: column; padding: 1.1rem 0.8rem; }
+    .logo { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0.55rem 1.3rem; font-weight: 750; font-size: 1.12rem; letter-spacing: -0.02em; color: #fff; text-decoration: none; }
+    .logo-mark { width: 30px; height: 30px; border-radius: 9px; background: #fff; color: var(--ink); display: grid; place-items: center; }
+    .logo-mark svg { width: 18px; height: 18px; stroke: var(--ink); stroke-width: 2.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .side nav a { display: flex; align-items: center; gap: 0.7rem; padding: 0.58rem 0.7rem; border-radius: 9px; color: #a3a3a3; text-decoration: none; font-weight: 520; font-size: 0.93rem; margin-bottom: 2px; }
+    .side nav a:hover { color: #fff; background: #1a1a1a; }
+    .side nav a.active { color: #fff; background: #262626; }
+    .side .grow { flex: 1; }
+    .org { border-top: 1px solid #262626; padding: 0.9rem 0.6rem 0; font-size: 0.82rem; }
+    .org .n { color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .org .e { color: #8a8a8a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .org button { margin-top: 0.7rem; width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.45rem; background: transparent; color: #d4d4d4; border: 1px solid #333; border-radius: 9px; padding: 0.45rem; font: inherit; cursor: pointer; }
+    .org button:hover { background: #1a1a1a; color: #fff; }
+    main { min-width: 0; padding: 2rem 2.4rem 4rem; max-width: 1180px; width: 100%; }
+    .topbar { display: none; }
+    .tabbar { display: none; }
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; }
+      .side { display: none; }
+      .topbar { display: flex; position: sticky; top: 0; z-index: 30; align-items: center; justify-content: space-between; background: var(--ink); color: #fff; padding: 0.7rem 1rem; padding-top: max(0.7rem, env(safe-area-inset-top)); }
+      .topbar .logo { padding: 0; font-size: 1.02rem; }
+      .topbar form button { background: transparent; border: 1px solid #333; color: #d4d4d4; border-radius: 8px; padding: 0.3rem 0.6rem; font: inherit; font-size: 0.82rem; }
+      main { padding: 1.2rem 1rem 6.5rem; }
+      .tabbar { display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; background: rgba(10,10,10,.97); backdrop-filter: blur(8px); padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom)); }
+      .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8a8a8a; text-decoration: none; font-size: 0.66rem; font-weight: 560; padding: 0.3rem 0; }
+      .tabbar a.active { color: #fff; }
+      .tabbar a.cta .dot { background: #fff; color: var(--ink); border-radius: 12px; width: 44px; height: 30px; display: grid; place-items: center; }
+      .tabbar a.cta.active .dot { box-shadow: 0 0 0 2px #fff inset, 0 0 0 4px var(--ink) inset; }
+    }
+
+    /* ---------- page parts ---------- */
+    .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.4rem; }
+    .eyebrow { font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 0.25rem; }
+    h1 { font-size: 1.75rem; line-height: 1.15; margin: 0; letter-spacing: -0.03em; font-weight: 750; }
+    h2 { font-size: 1.05rem; margin: 2rem 0 0.75rem; letter-spacing: -0.01em; font-weight: 680; }
+    .sub { color: var(--muted); margin: 0.35rem 0 0; max-width: 62ch; }
+    .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 1.15rem 1.25rem; box-shadow: var(--shadow); }
+    .card.flush { padding: 0; overflow: hidden; }
+    .grid { display: grid; gap: 0.85rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    .stat .l { color: var(--muted); font-size: 0.82rem; font-weight: 520; }
+    .stat .n { font-size: 1.7rem; font-weight: 720; letter-spacing: -0.03em; margin-top: 0.15rem; font-variant-numeric: tabular-nums; }
+    .stat .s { color: var(--faint); font-size: 0.8rem; margin-top: 0.1rem; }
+    .money { color: var(--money); }
+    .muted { color: var(--muted); } .faint { color: var(--faint); } .small { font-size: 0.85rem; } .tiny { font-size: 0.76rem; }
+    .mono { font-family: var(--mono); font-size: 0.86em; letter-spacing: 0.01em; }
+    .note { font-size: 0.8rem; color: var(--faint); margin-top: 2rem; max-width: 80ch; }
+    hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0; }
+
+    /* ---------- buttons ---------- */
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: 40px; padding: 0 1rem; border-radius: var(--r-sm); border: 1px solid var(--ink); background: var(--ink); color: #fff; font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer; text-decoration: none; white-space: nowrap; transition: transform .06s, background .15s, opacity .15s; }
+    .btn:hover { background: var(--ink-2); }
+    .btn:active { transform: translateY(1px); }
+    .btn.ghost { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
+    .btn.ghost:hover { background: var(--hover); }
+    .btn.danger { background: var(--surface); color: var(--bad); border-color: var(--bad-line); }
+    .btn.small { height: 32px; padding: 0 0.7rem; font-size: 0.84rem; border-radius: 8px; }
+    .btn.big { height: 50px; font-size: 1rem; border-radius: 12px; }
+    .btn.block { width: 100%; }
+    .btn[disabled] { opacity: 0.35; cursor: not-allowed; transform: none; }
+    .btn .i { width: 16px; height: 16px; }
+    .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+    /* ---------- tables ---------- */
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 0.72rem 0.95rem; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 0.9rem; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #fcfcfc; }
+    th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 620; background: #fcfcfc; white-space: nowrap; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td .sub2 { color: var(--muted); font-size: 0.8rem; margin-top: 1px; }
+    .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 0.55rem; border-radius: 99px; font-size: 0.74rem; font-weight: 620; background: #f1f1f1; color: var(--ink-2); white-space: nowrap; }
+    .pill.business { background: var(--ink); color: #fff; }
+    .pill.commuting { background: #e5e5e5; }
+    .pill.personal { background: #f5f5f5; color: var(--muted); border: 1px solid var(--line); }
+    .pill.ok { background: var(--money-bg); color: var(--money); }
+
+    /* ---------- messages ---------- */
+    .flash { display: flex; gap: 0.6rem; align-items: flex-start; background: var(--ink); color: #fff; border-radius: 12px; padding: 0.75rem 1rem; margin-bottom: 1.1rem; font-size: 0.92rem; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+    .flash .i { margin-top: 2px; }
+    .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); border-radius: 12px; padding: 0.7rem 0.95rem; margin: 0 0 1rem; font-size: 0.88rem; }
+    .warn a { color: inherit; }
+    .info { background: var(--surface); border: 1px dashed var(--line-2); border-radius: 12px; padding: 0.7rem 0.95rem; margin: 0 0 1rem; font-size: 0.88rem; color: var(--muted); }
+    .errors { background: var(--bad-bg); border: 1px solid var(--bad-line); color: var(--bad); border-radius: 12px; padding: 0.65rem 0.95rem 0.65rem 2.1rem; margin: 0 0 1rem; font-size: 0.9rem; }
+
+    /* ---------- forms ---------- */
+    form.stack label, .lbl { display: block; font-weight: 600; font-size: 0.84rem; margin: 1rem 0 0.35rem; color: var(--ink-2); }
+    form.stack label:first-of-type { margin-top: 0; }
+    .hint { font-weight: 400; color: var(--muted); }
+    input[type=text], input[type=date], input[type=number], input[type=email], input[type=password], select, textarea {
+      width: 100%; height: 42px; padding: 0 0.8rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); font: inherit; font-size: 0.95rem; background: #fff; color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+    textarea { height: auto; padding: 0.6rem 0.8rem; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(10,10,10,.08); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+    @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } h1 { font-size: 1.45rem; } }
+    .check { display: flex !important; gap: 0.6rem; align-items: flex-start; margin: 0.55rem 0 !important; font-weight: 450 !important; font-size: 0.9rem !important; cursor: pointer; }
+    .check input { margin-top: 0.22rem; accent-color: var(--ink); width: 16px; height: 16px; }
+    .seg { display: inline-flex; background: #efefef; border-radius: 11px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+    .seg label { margin: 0 !important; }
+    .seg input { position: absolute; opacity: 0; pointer-events: none; }
+    .seg span { display: block; padding: 0.42rem 0.85rem; border-radius: 8px; font-size: 0.86rem; font-weight: 580; color: var(--muted); cursor: pointer; }
+    .seg input:checked + span { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+    .seg input:focus-visible + span { outline: 2px solid var(--ink); }
+    details summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }
   </style>
   {% block head %}{% endblock %}
 </head>
 <body>
-  <div class="topbar">
-    <div class="inner">
-      <div class="brand">{{ portal_name }}<small>{{ business_name }}</small></div>
-      <div class="who">
-        <span>{{ current_user }}</span>
-        <form method="post" action="{{ url_for('logout') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit">Log out</button>
-        </form>
-      </div>
-    </div>
-  </div>
-  <nav class="tabs" aria-label="Sections">
-    <div class="inner">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6 19V5h6a4 4 0 0 1 0 8H6m6 0 5 6"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="side">
+    <a class="logo" href="{{ url_for('dashboard') }}"><span class="logo-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>{{ app_name }}</a>
+    <nav aria-label="Main">
       {% for tab in tabs %}
-        <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}"
-           {% if request.endpoint == tab.endpoint %}aria-current="page"{% endif %}>{{ tab.label }}</a>
+        <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}" {% if request.endpoint == tab.endpoint %}aria-current="page"{% endif %}>
+          <svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{{ tab.label }}</a>
       {% endfor %}
+    </nav>
+    <div class="grow"></div>
+    <div class="org">
+      <div class="n">{{ business_name }}</div>
+      <div class="e">{{ current_user }}</div>
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit"><svg class="i"><use href="#i-out"/></svg>Log out</button>
+      </form>
     </div>
-  </nav>
-  <main>
-    {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
-    {% block content %}{% endblock %}
-  </main>
+  </aside>
+
+  <div>
+    <header class="topbar">
+      <a class="logo" href="{{ url_for('dashboard') }}"><span class="logo-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>{{ app_name }}</a>
+      <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Log out</button>
+      </form>
+    </header>
+    <main>
+      {% if is_demo %}
+        <div class="info" style="display:flex;justify-content:space-between;gap:1rem;align-items:center;flex-wrap:wrap">
+          <span>You're exploring the <b style="color:var(--ink)">demo fleet</b> with sample data.</span>
+          <a class="btn small" href="{{ url_for('signup') }}">Create your own account</a>
+        </div>
+      {% endif %}
+      {% for m in get_flashed_messages() %}
+        <div class="flash" role="status"><svg class="i"><use href="#i-check"/></svg><span>{{ m }}</span></div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<nav class="tabbar" aria-label="Main">
+  {% for tab in tabs if tab.endpoint != "settings" %}
+    <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}{{ ' cta' if tab.endpoint == 'plan' }}">
+      {% if tab.endpoint == "plan" %}<span class="dot"><svg class="i"><use href="#i-plus"/></svg></span>{% else %}<svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{% endif %}
+      {{ "Log" if tab.endpoint == "plan" else tab.label.replace("IRS reports", "Reports") }}</a>
+  {% endfor %}
+  <a href="{{ url_for('settings') }}" class="{{ 'active' if request.endpoint == 'settings' }}"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+</nav>
+{% block scripts %}{% endblock %}
 </body>
 </html>

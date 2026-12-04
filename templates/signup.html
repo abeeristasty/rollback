@@ -2,19 +2,21 @@
 {% block title %}Create account{% endblock %}
 {% block card %}
   <h1>Create your account</h1>
-  <p class="sub">Next you'll register your fleet by VIN.</p>
+  <p class="sub">Next, you'll register your fleet by VIN.</p>
+  {% if signed_in_as %}<div class="note">You're signed in as {{ signed_in_as }}. Creating a new account signs you out of it.</div>{% endif %}
   {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <form method="post" action="{{ url_for('signup') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="business_name">Business name</label>
-    <input id="business_name" name="business_name" type="text" required autofocus value="{{ form.business_name or '' }}">
+    <input id="business_name" name="business_name" type="text" autocomplete="organization" required autofocus value="{{ form.business_name or '' }}">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" autocomplete="username" required value="{{ form.email or '' }}">
     <label for="password">Password <span class="hint">(10+ characters)</span></label>
     <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10">
-    <label for="password2">Password again</label>
+    <label for="password2">Confirm password</label>
     <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="10">
+    <label class="check"><input type="checkbox" name="remember" value="1" checked> Keep me logged in for 30 days</label>
     <button type="submit">Create account</button>
   </form>
-  <div class="switch">Already have one? <a href="{{ url_for('login') }}">Log in</a></div>
+  <div class="switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></div>
 {% endblock %}

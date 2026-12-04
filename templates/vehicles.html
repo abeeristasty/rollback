@@ -1,48 +1,54 @@
 {% extends "base.html" %}
 {% block title %}Fleet{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap">
-  <div><h1>Fleet</h1>
-    <p class="sub">The IRS asks for each vehicle's total miles for the year: enter its odometer on Jan 1 and Dec 31.</p></div>
+<div class="page-head">
+  <div><p class="eyebrow">{{ vehicles|length }} vehicle{{ "" if vehicles|length == 1 else "s" }}</p><h1>Fleet</h1>
+    <p class="sub">The IRS asks for each vehicle's total miles for the year, so enter its odometer on Jan 1 and Dec 31.</p></div>
   <a class="btn ghost" href="{{ url_for('new_vehicle') }}">Add without a VIN</a>
 </div>
-<form class="card" method="post" action="{{ url_for('add_by_vin') }}" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin-bottom:1rem">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div style="flex:1;min-width:16rem"><label class="small" for="vin"><b>Add a vehicle by VIN</b> <span class="muted">(decoded with NHTSA)</span></label>
-    <input id="vin" name="vin" type="text" required maxlength="20" autocapitalize="characters" spellcheck="false"
-           placeholder="17-character VIN" style="font-family:ui-monospace,monospace"></div>
-  <div><label class="small" for="nick">Nickname</label><input id="nick" name="name" type="text" style="width:10rem"></div>
-  <button class="btn" type="submit">Add</button>
-</form>
-<form method="get" style="margin-bottom:1rem"><label class="small muted" for="year">Odometer year</label>
-  <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem">
-  <button class="btn ghost small" type="submit">Show</button></form>
 
+<form class="card" method="post" action="{{ url_for('add_by_vin') }}" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:end;margin-bottom:1.25rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:2;min-width:15rem"><label class="lbl" for="vin" style="margin-top:0">Add a vehicle by VIN <span class="hint">(decoded with NHTSA)</span></label>
+    <input id="vin" name="vin" type="text" required maxlength="20" autocapitalize="characters" spellcheck="false" placeholder="17-character VIN" class="mono"></div>
+  <div style="flex:1;min-width:9rem"><label class="lbl" for="nick" style="margin-top:0">Nickname</label><input id="nick" name="name" type="text" placeholder="optional"></div>
+  <button class="btn" type="submit"><svg class="i"><use href="#i-plus"/></svg>Add</button>
+</form>
+
+<form method="get" class="actions" style="margin-bottom:0.8rem"><span class="small muted">Odometer readings for</span>
+  <select name="year" aria-label="Year" style="width:auto" onchange="this.form.submit()">
+    {% for y in range(year + 1, year - 4, -1) %}<option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>{% endfor %}
+  </select></form>
+
+<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
 {% for v in vehicles %}
-  {% set y = years[v.id] %}
-  <div class="card" id="v{{ v.id }}" style="margin-bottom:0.75rem{% if not v.active %};opacity:0.65{% endif %}">
-    <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap">
-      <div>
-        <b>{{ v.name }}</b> <span class="muted">{{ v.plate }}</span>{% if not v.active %} <span class="pill">inactive</span>{% endif %}
-        <div class="small">{{ v.model_year }} {{ v.make }} {{ v.model }}{% if v.body_class %} · {{ v.body_class }}{% endif %}
-          {% if v.vin %}<span class="muted" style="font-family:ui-monospace,monospace"> · VIN {{ v.vin }}</span>{% endif %}</div>
-        <div class="small muted">{{ v.kind|capitalize }}{% if v.gvwr %} · GVWR {{ v.gvwr.split(":")[0] }}{% endif %}{% if v.gross_weight_lbs %} · {{ "{:,}".format(v.gross_weight_lbs) }} lbs{% endif %}
-          · in service {{ v.placed_in_service or "date not set" }}
-          {% if last_odo[v.id] %} · last odometer {{ "{:,}".format(last_odo[v.id]) }}{% endif %}</div>
+  {% set y = years[v.id] %}{% set s = summaries.get(v.id) %}
+  <div class="card" id="v{{ v.id }}" style="{% if not v.active %}opacity:0.6{% endif %}">
+    <div style="display:flex;justify-content:space-between;gap:0.6rem;align-items:flex-start">
+      <div style="min-width:0">
+        <div style="font-weight:700;font-size:1.05rem">{{ v.name }}{% if not v.active %} <span class="pill">inactive</span>{% endif %}</div>
+        <div class="small muted">{{ v.model_year }} {{ v.make }} {{ v.model }}{% if v.body_class %} · {{ v.body_class }}{% endif %}</div>
       </div>
-      <a class="btn small ghost" href="{{ url_for('edit_vehicle', vehicle_id=v.id) }}">Edit details</a>
+      <a class="btn small ghost" href="{{ url_for('edit_vehicle', vehicle_id=v.id) }}">Edit</a>
     </div>
-    <form method="post" action="{{ url_for('save_odometer', vehicle_id=v.id) }}" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin-top:0.75rem">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="year" value="{{ year }}">
-      <div><label class="small muted" for="s{{ v.id }}">Odometer Jan 1, {{ year }}</label><br>
-        <input id="s{{ v.id }}" name="start_odometer" type="text" inputmode="numeric" style="width:10rem" value="{{ y.start_odometer if y and y.start_odometer is not none else '' }}"></div>
-      <div><label class="small muted" for="e{{ v.id }}">Odometer Dec 31, {{ year }}</label><br>
-        <input id="e{{ v.id }}" name="end_odometer" type="text" inputmode="numeric" style="width:10rem" value="{{ y.end_odometer if y and y.end_odometer is not none else '' }}"></div>
-      <button class="btn small" type="submit">Save readings</button>
+    <div class="tiny muted" style="margin-top:0.6rem;line-height:1.7">
+      {% if v.vin %}<span class="mono">{{ v.vin }}</span><br>{% endif %}
+      {{ v.kind|capitalize }}{% if v.plate %} · {{ v.plate }}{% endif %}{% if v.gvwr %} · {{ v.gvwr.split(":")[0] }}{% endif %}{% if v.gross_weight_lbs %} · {{ "{:,}".format(v.gross_weight_lbs) }} lbs{% endif %}<br>
+      In service {{ v.placed_in_service or "— not set" }}{% if last_odo[v.id] %} · last odometer {{ "{:,}".format(last_odo[v.id]) }}{% endif %}
+    </div>
+    {% if s %}<div style="display:flex;justify-content:space-between;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line)">
+      <span class="small">{{ "{:,}".format(s.business) }} business mi in {{ year }}</span><b class="money small">{{ s.standard_deduction|money }}</b></div>{% endif %}
+    <form method="post" action="{{ url_for('save_odometer', vehicle_id=v.id) }}" style="display:flex;gap:0.5rem;align-items:end;margin-top:0.8rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ year }}">
+      <div style="flex:1"><label class="tiny muted" for="s{{ v.id }}">Jan 1, {{ year }}</label>
+        <input id="s{{ v.id }}" name="start_odometer" type="text" inputmode="numeric" placeholder="odometer" value="{{ y.start_odometer if y and y.start_odometer is not none else '' }}"></div>
+      <div style="flex:1"><label class="tiny muted" for="e{{ v.id }}">Dec 31, {{ year }}</label>
+        <input id="e{{ v.id }}" name="end_odometer" type="text" inputmode="numeric" placeholder="odometer" value="{{ y.end_odometer if y and y.end_odometer is not none else '' }}"></div>
+      <button class="btn small ghost" type="submit" style="height:42px">Save</button>
     </form>
   </div>
 {% else %}
-  <p class="muted">No vehicles yet.</p>
+  <div class="card muted">No vehicles yet. Add one by VIN above.</div>
 {% endfor %}
+</div>
 {% endblock %}

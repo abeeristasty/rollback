@@ -1,41 +1,55 @@
 {% extends "base.html" %}
 {% block title %}Trips{% endblock %}
 {% block content %}
-<h1>Trips</h1>
-<form method="get" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin:0.75rem 0 1rem">
-  <div><label class="small muted" for="year">Year</label><br>
-    <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem"></div>
-  <div><label class="small muted" for="vehicle_id">Vehicle</label><br>
-    <select id="vehicle_id" name="vehicle_id" style="min-width:12rem">
-      <option value="">All vehicles</option>
-      {% for v in vehicles %}<option value="{{ v.id }}" {{ "selected" if vehicle_id == v.id }}>{{ v.name }}</option>{% endfor %}
-    </select></div>
-  <button class="btn ghost" type="submit">Show</button>
-  <span style="margin-left:auto;display:flex;gap:0.5rem"><a class="btn" href="{{ url_for('plan') }}">+ Plan or track</a>
-    <a class="btn ghost" href="{{ url_for('new_trip') }}">Log by odometer</a></span>
+<div class="page-head">
+  <div><p class="eyebrow">Mileage log</p><h1>Trips</h1></div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log a trip</a>
+    <a class="btn ghost" href="{{ url_for('new_trip') }}">By odometer</a>
+  </div>
+</div>
+
+<form method="get" class="actions" style="margin-bottom:1rem">
+  <select name="year" aria-label="Year" style="width:auto;min-width:7rem" onchange="this.form.submit()">
+    {% for y in range(year + 1, year - 4, -1) %}<option value="{{ y }}" {{ "selected" if y == year }}>{{ y }}</option>{% endfor %}
+  </select>
+  <select name="vehicle_id" aria-label="Vehicle" style="width:auto;min-width:12rem" onchange="this.form.submit()">
+    <option value="">All vehicles</option>
+    {% for v in vehicles %}<option value="{{ v.id }}" {{ "selected" if vehicle_id == v.id }}>{{ v.name }}</option>{% endfor %}
+  </select>
+  <noscript><button class="btn ghost small" type="submit">Show</button></noscript>
 </form>
 
 {% if trips %}
-<div class="card" style="margin-bottom:0.75rem"><b>{{ trips|length }}</b> trips · <b>{{ "{:,.1f}".format(trips|sum(attribute="miles")) }}</b> miles ·
-  <b style="color:var(--accent)">{{ total_value|money }}</b> back at the IRS rate</div>
+<div class="grid" style="margin-bottom:1rem">
+  <div class="card stat"><div class="l">Trips</div><div class="n">{{ "{:,}".format(trips|length) }}</div></div>
+  <div class="card stat"><div class="l">Miles</div><div class="n">{{ total_miles|mi }}</div></div>
+  <div class="card stat"><div class="l">Money back</div><div class="n money">{{ total_value|money }}</div></div>
+</div>
 <div class="table-wrap"><table>
-  <thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th class="num">Miles</th><th>Measured by</th><th>Route</th><th>Purpose</th><th class="num">Money back</th><th>Driver</th><th></th></tr></thead>
+  <thead><tr><th>Date</th><th>Trip</th><th>Type</th><th class="num">Miles</th><th class="num">Back</th><th></th></tr></thead>
   <tbody>
   {% for t in trips %}
     <tr>
-      <td>{{ t.trip_date }}</td><td>{{ t.vehicle_name }}</td>
+      <td class="small" style="white-space:nowrap">{{ t.trip_date }}</td>
+      <td><b style="font-weight:600">{{ t.origin|short }} → {{ t.destination|short }}</b>
+        <div class="sub2">{{ t.vehicle_name }}{% if t.purpose %} · {{ t.purpose }}{% endif %}{% if t.id in edited %} · edited{% endif %}</div></td>
       <td><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
-      <td class="num"><b>{{ t.miles|mi }}</b></td>
-      <td class="small">{{ sources[t.miles_source] }}{% if t.start_odometer %}<br><span class="muted">{{ "{:,}".format(t.start_odometer) }}–{{ "{:,}".format(t.end_odometer) }}</span>{% endif %}</td>
-      <td>{{ t.origin.split(",")[0] }} → {{ t.destination.split(",")[0] }}</td><td>{{ t.purpose }}</td>
-      <td class="num" style="color:var(--accent);font-weight:650">{{ t.value|money }}</td>
-      <td class="small muted">{{ t.driver }}{% if t.id in edited %}<br>edited{% endif %}</td>
-      <td><a class="btn small ghost" href="{{ url_for('edit_trip', trip_id=t.id) }}">Edit</a></td>
+      <td class="num">{{ t.miles|mi }}<div class="sub2">{{ sources.get(t.miles_source, t.miles_source) }}</div></td>
+      <td class="num money" style="font-weight:650">{{ t.value|money if t.value is not none else "—" }}</td>
+      <td style="white-space:nowrap;text-align:right">
+        {% if t.dest_lat is not none %}<form method="post" action="{{ url_for('repeat_trip', trip_id=t.id) }}" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('trip_list', year=year) }}">
+          <button class="btn small ghost" type="submit" title="Log this route again today"><svg class="i"><use href="#i-repeat"/></svg></button></form>{% endif %}
+        <a class="btn small ghost" href="{{ url_for('edit_trip', trip_id=t.id) }}">Edit</a></td>
     </tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% else %}
-  <p class="muted">No logged trips for {{ year }}{% if vehicle_id %} on this vehicle{% endif %}.</p>
+  <div class="card" style="text-align:center;padding:2.5rem">
+    <p class="muted" style="margin:0 0 1rem">No logged trips for {{ year }}{% if vehicle_id %} on this vehicle{% endif %}.</p>
+    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log a trip</a>
+  </div>
 {% endif %}
 {% endblock %}

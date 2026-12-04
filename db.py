@@ -1,5 +1,6 @@
-"""SQLite storage. Every business (org) has its own users, fleet and trips; all queries
-take an org_id so one business never sees another's data.
+"""Storage. Postgres when DATABASE_URL is set (Railway, Neon, Supabase...), otherwise a
+SQLite file in STATE_DIR for local use. Every business (org) has its own users, fleet and
+trips; all queries take an org_id so one business never sees another's data.
 
 Trips are never hard-deleted and every edit keeps the previous version in trip_history,
 so the log can show it was kept as you went, not rewritten at tax time.
@@ -13,31 +14,48 @@ from pathlib import Path
 
 from flask import g
 
-# STATE_DIR (e.g. a mounted disk) holds the database and the local secret key; default ./data.
 STATE_DIR = Path(os.environ.get("STATE_DIR") or Path(__file__).parent / "data")
-DB_PATH = STATE_DIR / "mileage.sqlite3"
+DB_PATH = STATE_DIR / "rollback.sqlite3"
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+# Some hosts still hand out postgres:// URLs; the driver wants postgresql://.
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+IS_PG = DATABASE_URL.startswith("postgresql://")
 
-SCHEMA = """
+if IS_PG:
+    import psycopg
+    from psycopg.rows import dict_row
+
+PK = "BIGSERIAL PRIMARY KEY" if IS_PG else "INTEGER PRIMARY KEY"
+FLOAT = "DOUBLE PRECISION" if IS_PG else "REAL"
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS orgs (
-    id         INTEGER PRIMARY KEY,
+    id         {PK},
     name       TEXT NOT NULL,
     onboarded  INTEGER NOT NULL DEFAULT 0,
     is_demo    INTEGER NOT NULL DEFAULT 0,
+    legal_name TEXT NOT NULL DEFAULT '',
+    owner_name TEXT NOT NULL DEFAULT '',
+    address    TEXT NOT NULL DEFAULT '',
+    ai_provider TEXT NOT NULL DEFAULT '',
+    ai_key_enc  TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY,
-    org_id        INTEGER NOT NULL REFERENCES orgs(id),
+    id            {PK},
+    org_id        BIGINT NOT NULL REFERENCES orgs(id),
     email         TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'owner',
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    last_login_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
-    id                     INTEGER PRIMARY KEY,
-    org_id                 INTEGER NOT NULL REFERENCES orgs(id),
+    id                     {PK},
+    org_id                 BIGINT NOT NULL REFERENCES orgs(id),
     name                   TEXT NOT NULL,
     vin                    TEXT NOT NULL DEFAULT '',
     make                   TEXT NOT NULL DEFAULT '',
@@ -46,20 +64,20 @@ CREATE TABLE IF NOT EXISTS vehicles (
     body_class             TEXT NOT NULL DEFAULT '',
     gvwr                   TEXT NOT NULL DEFAULT '',
     plate                  TEXT NOT NULL DEFAULT '',
-    kind                   TEXT NOT NULL DEFAULT 'van',   -- car, van, light truck, heavy truck
-    gross_weight_lbs       INTEGER,                       -- taxable gross weight, for Form 2290
+    kind                   TEXT NOT NULL DEFAULT 'van',
+    gross_weight_lbs       INTEGER,
     agricultural           INTEGER NOT NULL DEFAULT 0,
-    placed_in_service      TEXT,                          -- Schedule C line 43
-    personal_use_off_duty  INTEGER NOT NULL DEFAULT 0,    -- Sch C 45 / 4562 line 34
-    used_by_owner          INTEGER NOT NULL DEFAULT 0,    -- 4562 line 35
-    other_vehicle_personal INTEGER NOT NULL DEFAULT 1,    -- Sch C 46 / 4562 line 36
+    placed_in_service      TEXT,
+    personal_use_off_duty  INTEGER NOT NULL DEFAULT 0,
+    used_by_owner          INTEGER NOT NULL DEFAULT 0,
+    other_vehicle_personal INTEGER NOT NULL DEFAULT 1,
     active                 INTEGER NOT NULL DEFAULT 1,
     created_at             TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS vehicles_org_vin ON vehicles(org_id, vin) WHERE vin != '';
 
 CREATE TABLE IF NOT EXISTS vehicle_years (
-    vehicle_id      INTEGER NOT NULL REFERENCES vehicles(id),
+    vehicle_id      BIGINT NOT NULL REFERENCES vehicles(id),
     year            INTEGER NOT NULL,
     start_odometer  INTEGER,
     end_odometer    INTEGER,
@@ -67,22 +85,21 @@ CREATE TABLE IF NOT EXISTS vehicle_years (
 );
 
 CREATE TABLE IF NOT EXISTS trips (
-    id              INTEGER PRIMARY KEY,
-    org_id          INTEGER NOT NULL REFERENCES orgs(id),
-    vehicle_id      INTEGER NOT NULL REFERENCES vehicles(id),
+    id              {PK},
+    org_id          BIGINT NOT NULL REFERENCES orgs(id),
+    vehicle_id      BIGINT NOT NULL REFERENCES vehicles(id),
     driver          TEXT NOT NULL,
-    trip_date       TEXT NOT NULL,           -- YYYY-MM-DD
-    kind            TEXT NOT NULL,           -- business, commuting, personal
-    status          TEXT NOT NULL DEFAULT 'completed',  -- planned, driving, completed
-    miles           REAL NOT NULL DEFAULT 0,
-    miles_source    TEXT NOT NULL DEFAULT 'odometer',   -- odometer, gps, route
-    route_miles     REAL,                    -- map estimate when planned
+    trip_date       TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'completed',
+    miles           {FLOAT} NOT NULL DEFAULT 0,
+    miles_source    TEXT NOT NULL DEFAULT 'odometer',
+    route_miles     {FLOAT},
     start_odometer  INTEGER,
     end_odometer    INTEGER,
     origin          TEXT NOT NULL,
     destination     TEXT NOT NULL,
-    origin_lat REAL, origin_lng REAL, dest_lat REAL, dest_lng REAL,
-    track           TEXT,                    -- JSON [[lat, lng], ...] from live GPS
+    origin_lat {FLOAT}, origin_lng {FLOAT}, dest_lat {FLOAT}, dest_lng {FLOAT},
     purpose         TEXT NOT NULL DEFAULT '',
     tolls_parking_cents INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL,
@@ -93,25 +110,38 @@ CREATE TABLE IF NOT EXISTS trips (
 CREATE INDEX IF NOT EXISTS trips_org_date ON trips(org_id, trip_date);
 
 CREATE TABLE IF NOT EXISTS trip_history (
-    id         INTEGER PRIMARY KEY,
-    trip_id    INTEGER NOT NULL REFERENCES trips(id),
+    id         {PK},
+    trip_id    BIGINT NOT NULL REFERENCES trips(id),
     changed_by TEXT NOT NULL,
     changed_at TEXT NOT NULL,
     action     TEXT NOT NULL,
     before     TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ai_reports (
+    id         {PK},
+    org_id     BIGINT NOT NULL REFERENCES orgs(id),
+    year       INTEGER NOT NULL,
+    provider   TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 KINDS = ["business", "commuting", "personal"]
 VEHICLE_KINDS = ["car", "van", "light truck", "heavy truck"]
-SOURCES = {"odometer": "odometer", "gps": "GPS track", "route": "map route estimate"}
+SOURCES = {"odometer": "odometer", "route": "map route"}
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def connect() -> sqlite3.Connection:
+def connect():
+    if IS_PG:
+        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -119,53 +149,106 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
-def get_db() -> sqlite3.Connection:
+def get_db():
     if "db" not in g:
         g.db = connect()
     return g.db
 
 
 def close_db(_exc=None) -> None:
-    db = g.pop("db", None)
-    if db is not None:
-        db.close()
+    conn = g.pop("db", None)
+    if conn is not None:
+        conn.close()
+
+
+def _sql(sql: str) -> str:
+    return sql.replace("?", "%s") if IS_PG else sql
 
 
 def init_db() -> None:
-    with connect() as conn:
-        conn.executescript(SCHEMA)
+    conn = connect()
+    try:
+        if IS_PG:
+            with conn.cursor() as cur:
+                for stmt in filter(str.strip, SCHEMA.split(";")):
+                    cur.execute(stmt)
+            conn.commit()
+        else:
+            conn.executescript(SCHEMA)
+            conn.commit()
+    finally:
+        conn.close()
 
 
+def _safely(fn):
+    """Roll back on any error, so one failed statement doesn't leave a Postgres
+    connection stuck in an aborted transaction."""
+    def wrapped(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception:
+            try:
+                get_db().rollback()
+            except Exception:
+                pass
+            raise
+    return wrapped
+
+
+@_safely
 def q(sql: str, args=(), one: bool = False):
-    cur = get_db().execute(sql, args)
-    return cur.fetchone() if one else cur.fetchall()
+    conn = get_db()
+    cur = conn.execute(_sql(sql), tuple(args))
+    rows = cur.fetchone() if one else cur.fetchall()
+    if IS_PG:
+        conn.commit()  # end the read transaction; keeps pooled connections clean
+    return rows
 
 
-def run(sql: str, args=()) -> int:
-    db = get_db()
-    cur = db.execute(sql, args)
-    db.commit()
+@_safely
+def run(sql: str, args=()) -> None:
+    conn = get_db()
+    conn.execute(_sql(sql), tuple(args))
+    conn.commit()
+
+
+@_safely
+def insert(sql: str, args=()) -> int:
+    """INSERT and return the new row's id."""
+    conn = get_db()
+    if IS_PG:
+        row = conn.execute(_sql(sql) + " RETURNING id", tuple(args)).fetchone()
+        conn.commit()
+        return row["id"]
+    cur = conn.execute(sql, tuple(args))
+    conn.commit()
     return cur.lastrowid
 
 
 # ---------- orgs and users ----------
 
 def create_org(name: str, is_demo: bool = False) -> int:
-    return run("INSERT INTO orgs(name, is_demo, created_at) VALUES(?, ?, ?)", (name, int(is_demo), now()))
+    return insert("INSERT INTO orgs(name, is_demo, created_at) VALUES(?, ?, ?)", (name, int(is_demo), now()))
 
 
 def org(org_id: int):
     return q("SELECT * FROM orgs WHERE id = ?", (org_id,), one=True)
 
 
+ORG_FIELDS = {"name", "onboarded", "legal_name", "owner_name", "address", "ai_provider", "ai_key_enc"}
+
+
 def update_org(org_id: int, **fields) -> None:
+    bad = set(fields) - ORG_FIELDS
+    if bad:
+        raise ValueError(f"unknown org fields: {bad}")
     cols = ", ".join(f"{k} = ?" for k in fields)
     run(f"UPDATE orgs SET {cols} WHERE id = ?", (*fields.values(), org_id))
 
 
 def create_user(org_id: int, email: str, password_hash: str, role: str = "owner") -> int:
-    return run("INSERT INTO users(org_id, email, password_hash, role, created_at) VALUES(?,?,?,?,?)",
-               (org_id, email.strip().lower(), password_hash, role, now()))
+    return insert("INSERT INTO users(org_id, email, password_hash, role, created_at) VALUES(?,?,?,?,?)",
+                  (org_id, email.strip().lower(), password_hash, role, now()))
 
 
 def user_by_email(email: str):
@@ -176,8 +259,8 @@ def set_password(user_id: int, password_hash: str) -> None:
     run("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
 
-def any_users() -> bool:
-    return q("SELECT 1 FROM users LIMIT 1", one=True) is not None
+def touch_login(user_id: int) -> None:
+    run("UPDATE users SET last_login_at = ? WHERE id = ?", (now(), user_id))
 
 
 def demo_org():
@@ -189,6 +272,7 @@ def demo_org():
 VEHICLE_COLS = ["name", "vin", "make", "model", "model_year", "body_class", "gvwr", "plate", "kind",
                 "gross_weight_lbs", "agricultural", "placed_in_service", "personal_use_off_duty",
                 "used_by_owner", "other_vehicle_personal", "active"]
+_TEXT_DEFAULTS = {"vin", "make", "model", "model_year", "body_class", "gvwr", "plate"}
 
 
 def vehicles(org_id: int, include_inactive: bool = False):
@@ -205,8 +289,9 @@ def vehicle_by_vin(org_id: int, vin: str):
 
 
 def save_vehicle(org_id: int, data: dict, vehicle_id: int | None = None) -> int:
-    full = {c: data.get(c, "" if c in ("vin", "make", "model", "model_year", "body_class", "gvwr", "plate") else None)
-            for c in VEHICLE_COLS}
+    full = {c: data.get(c, "" if c in _TEXT_DEFAULTS else None) for c in VEHICLE_COLS}
+    for c in _TEXT_DEFAULTS:
+        full[c] = full[c] or ""
     for c in ("agricultural", "personal_use_off_duty", "used_by_owner"):
         full[c] = full[c] or 0
     full["other_vehicle_personal"] = 1 if full["other_vehicle_personal"] is None else full["other_vehicle_personal"]
@@ -214,8 +299,8 @@ def save_vehicle(org_id: int, data: dict, vehicle_id: int | None = None) -> int:
     full["kind"] = full["kind"] or "van"
     vals = [full[c] for c in VEHICLE_COLS]
     if vehicle_id is None:
-        return run(f"INSERT INTO vehicles(org_id, {', '.join(VEHICLE_COLS)}, created_at) "
-                   f"VALUES(?, {', '.join('?' * len(VEHICLE_COLS))}, ?)", (org_id, *vals, now()))
+        return insert(f"INSERT INTO vehicles(org_id, {', '.join(VEHICLE_COLS)}, created_at) "
+                      f"VALUES(?, {', '.join('?' * len(VEHICLE_COLS))}, ?)", (org_id, *vals, now()))
     run(f"UPDATE vehicles SET {', '.join(c + ' = ?' for c in VEHICLE_COLS)} WHERE id = ? AND org_id = ?",
         (*vals, vehicle_id, org_id))
     return vehicle_id
@@ -232,18 +317,19 @@ def save_vehicle_year(vehicle_id: int, year: int, start, end) -> None:
 
 
 def last_odometer(vehicle_id: int):
-    row = q("SELECT MAX(r) AS r FROM ("
-            " SELECT MAX(end_odometer) AS r FROM trips WHERE vehicle_id = ? AND deleted_at IS NULL"
-            " UNION ALL SELECT MAX(COALESCE(end_odometer, start_odometer)) FROM vehicle_years WHERE vehicle_id = ?)",
-            (vehicle_id, vehicle_id), one=True)
-    return row["r"]
+    a = q("SELECT MAX(end_odometer) AS r FROM trips WHERE vehicle_id = ? AND deleted_at IS NULL",
+          (vehicle_id,), one=True)["r"]
+    b = q("SELECT MAX(COALESCE(end_odometer, start_odometer)) AS r FROM vehicle_years WHERE vehicle_id = ?",
+          (vehicle_id,), one=True)["r"]
+    vals = [x for x in (a, b) if x is not None]
+    return max(vals) if vals else None
 
 
 # ---------- trips ----------
 
 def trips(org_id: int, year: int | None = None, vehicle_id: int | None = None, status: str | None = "completed",
           limit: int | None = None):
-    sql = ("SELECT t.*, v.name AS vehicle_name, v.plate AS vehicle_plate, v.vin AS vehicle_vin "
+    sql = ("SELECT t.*, v.name AS vehicle_name, v.plate AS vehicle_plate, v.vin AS vehicle_vin, v.kind AS vehicle_kind "
            "FROM trips t JOIN vehicles v ON v.id = t.vehicle_id "
            "WHERE t.org_id = ? AND t.deleted_at IS NULL")
     args: list = [org_id]
@@ -263,25 +349,27 @@ def trips(org_id: int, year: int | None = None, vehicle_id: int | None = None, s
 
 
 def upcoming(org_id: int):
-    return q("SELECT t.*, v.name AS vehicle_name FROM trips t JOIN vehicles v ON v.id = t.vehicle_id "
-             "WHERE t.org_id = ? AND t.deleted_at IS NULL AND t.status IN ('planned', 'driving') "
+    return q("SELECT t.*, v.name AS vehicle_name, v.kind AS vehicle_kind FROM trips t "
+             "JOIN vehicles v ON v.id = t.vehicle_id "
+             "WHERE t.org_id = ? AND t.deleted_at IS NULL AND t.status = 'planned' "
              "ORDER BY t.trip_date, t.id", (org_id,))
 
 
 def trip(org_id: int, trip_id: int):
-    return q("SELECT t.*, v.name AS vehicle_name FROM trips t JOIN vehicles v ON v.id = t.vehicle_id "
+    return q("SELECT t.*, v.name AS vehicle_name, v.kind AS vehicle_kind FROM trips t "
+             "JOIN vehicles v ON v.id = t.vehicle_id "
              "WHERE t.id = ? AND t.org_id = ? AND t.deleted_at IS NULL", (trip_id, org_id), one=True)
 
 
 def overlapping_trips(vehicle_id: int, start: int, end: int, exclude_id: int | None = None):
-    return q("SELECT * FROM trips WHERE vehicle_id = ? AND deleted_at IS NULL AND id IS NOT ? "
+    return q("SELECT * FROM trips WHERE vehicle_id = ? AND deleted_at IS NULL AND id <> ? "
              "AND start_odometer IS NOT NULL AND start_odometer < ? AND end_odometer > ?",
-             (vehicle_id, exclude_id, end, start))
+             (vehicle_id, exclude_id or -1, end, start))
 
 
 TRIP_COLS = ["vehicle_id", "trip_date", "kind", "status", "miles", "miles_source", "route_miles",
              "start_odometer", "end_odometer", "origin", "destination", "origin_lat", "origin_lng",
-             "dest_lat", "dest_lng", "track", "purpose", "tolls_parking_cents", "completed_at"]
+             "dest_lat", "dest_lng", "purpose", "tolls_parking_cents", "completed_at"]
 
 
 def add_trip(org_id: int, data: dict, driver: str) -> int:
@@ -294,21 +382,22 @@ def add_trip(org_id: int, data: dict, driver: str) -> int:
     if full["status"] == "completed" and not full["completed_at"]:
         full["completed_at"] = now()
     ts = now()
-    return run(f"INSERT INTO trips(org_id, {', '.join(TRIP_COLS)}, driver, created_at, updated_at) "
-               f"VALUES(?, {', '.join('?' * len(TRIP_COLS))}, ?, ?, ?)",
-               (org_id, *[full[c] for c in TRIP_COLS], driver, ts, ts))
+    return insert(f"INSERT INTO trips(org_id, {', '.join(TRIP_COLS)}, driver, created_at, updated_at) "
+                  f"VALUES(?, {', '.join('?' * len(TRIP_COLS))}, ?, ?, ?)",
+                  (org_id, *[full[c] for c in TRIP_COLS], driver, ts, ts))
 
 
 def _snapshot(trip_id: int, user: str, action: str) -> None:
-    row = q("SELECT * FROM trips WHERE id = ?", (trip_id,), one=True)
-    before = dict(row)
-    before.pop("track", None)  # keep history rows small
-    run("INSERT INTO trip_history(trip_id, changed_by, changed_at, action, before) VALUES(?,?,?,?,?)",
-        (trip_id, user, now(), action, json.dumps(before)))
+    before = dict(q("SELECT * FROM trips WHERE id = ?", (trip_id,), one=True))
+    insert("INSERT INTO trip_history(trip_id, changed_by, changed_at, action, before) VALUES(?,?,?,?,?)",
+           (trip_id, user, now(), action, json.dumps(before)))
 
 
 def update_trip(org_id: int, trip_id: int, fields: dict, user: str, record: bool = True) -> None:
-    """record=False for status moves of a planned trip (not yet part of the tax log)."""
+    """record=False for a scheduled trip being logged (it wasn't in the tax log yet)."""
+    bad = set(fields) - set(TRIP_COLS)
+    if bad:
+        raise ValueError(f"unknown trip fields: {bad}")
     if record:
         _snapshot(trip_id, user, "edit")
     cols = ", ".join(f"{k} = ?" for k in fields)
@@ -330,3 +419,34 @@ def edited_trip_ids(org_id: int, year: int) -> set[int]:
              "WHERE h.action = 'edit' AND t.org_id = ? AND t.status = 'completed' "
              "AND t.trip_date BETWEEN ? AND ?", (org_id, f"{year}-01-01", f"{year}-12-31"))
     return {r["trip_id"] for r in rows}
+
+
+def bulk_insert_trips(org_id: int, rows: list[dict], driver: str) -> None:
+    """Fast path for seeding the demo (one transaction)."""
+    ts = now()
+    sql = _sql(f"INSERT INTO trips(org_id, {', '.join(TRIP_COLS)}, driver, created_at, updated_at) "
+               f"VALUES(?, {', '.join('?' * len(TRIP_COLS))}, ?, ?, ?)")
+    conn = get_db()
+    params = [(org_id, *[r.get(c) for c in TRIP_COLS], driver, ts, ts) for r in rows]
+    if IS_PG:
+        with conn.cursor() as cur:
+            cur.executemany(sql, params)
+    else:
+        conn.executemany(sql, params)
+    conn.commit()
+
+
+# ---------- AI reports ----------
+
+def save_ai_report(org_id: int, year: int, provider: str, model: str, content: dict, user: str) -> int:
+    return insert("INSERT INTO ai_reports(org_id, year, provider, model, content, created_by, created_at) "
+                  "VALUES(?,?,?,?,?,?,?)", (org_id, year, provider, model, json.dumps(content), user, now()))
+
+
+def latest_ai_report(org_id: int, year: int):
+    row = q("SELECT * FROM ai_reports WHERE org_id = ? AND year = ? ORDER BY id DESC LIMIT 1", (org_id, year), one=True)
+    if not row:
+        return None
+    r = dict(row)
+    r["content"] = json.loads(r["content"])
+    return r

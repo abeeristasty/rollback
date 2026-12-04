@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ year }} vehicle mileage records · {{ org.legal_name or org.name }}</title>
+  <style>
+    :root { color-scheme: light; }
+    @page { size: letter; margin: 0.75in 0.7in; }
+    body { font: 11pt/1.5 Georgia, "Times New Roman", serif; color: #111; margin: 0 auto; max-width: 7.3in; padding: 1.5rem 0 3rem; }
+    .sans, table, .bar, .k { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+    .bar { position: sticky; top: 0; background: #0a0a0a; color: #fff; padding: 0.7rem 1rem; border-radius: 12px; display: flex; gap: 0.8rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.5rem; font-size: 0.85rem; z-index: 5; }
+    .bar button { font: inherit; font-weight: 650; background: #fff; color: #0a0a0a; border: 0; border-radius: 8px; padding: 0.5rem 0.9rem; cursor: pointer; }
+    .flag { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 10px; padding: 0.7rem 0.9rem; font: 10pt/1.45 -apple-system, Arial, sans-serif; margin-bottom: 1rem; }
+    .page { page-break-after: always; }
+    .page:last-child { page-break-after: auto; }
+    h1 { font-size: 17pt; margin: 0 0 0.2rem; } h2 { font-size: 13pt; margin: 1.4rem 0 0.4rem; page-break-after: avoid; } h3 { font-size: 11.5pt; margin: 1rem 0 0.3rem; page-break-after: avoid; }
+    .k { font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.1em; color: #555; }
+    .letter p { margin: 0 0 0.85rem; white-space: pre-wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 8.6pt; margin: 0.4rem 0 0.8rem; }
+    th, td { border: 1px solid #999; padding: 3px 5px; text-align: left; vertical-align: top; }
+    th { background: #eee; font-size: 8pt; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tfoot td { font-weight: 700; background: #f5f5f5; }
+    .lines td:first-child { width: 3rem; }
+    .sig { margin-top: 1.4rem; font-family: -apple-system, Arial, sans-serif; font-size: 9.5pt; } .sig span { display: inline-block; width: 15rem; border-bottom: 1px solid #333; margin-right: 1.5rem; }
+    .small { font-size: 9pt; color: #444; }
+    @media print { .bar, .flag.screen { display: none; } body { padding: 0; max-width: none; } }
+  </style>
+</head>
+<body>
+  <div class="bar sans">
+    <span>{{ year }} mileage package · written by {{ provider_name }} ({{ ai.model }}) on {{ ai.created_at[:10] }} · numbers by {{ app_name }}</span>
+    <button onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  {% set c = ai.content %}
+  {% if c._unverified %}
+    <div class="flag screen"><b>Check before mailing:</b> the AI's text mentions figures that don't match {{ app_name }}'s numbers: {{ c._unverified|join(", ") }}. The tables are correct; edit or regenerate the text.</div>
+  {% endif %}
+  <div class="flag screen">Before you mail it: fill in the bracketed blanks (your taxpayer ID, the IRS notice number and the address from your notice), sign it, and keep a copy. You normally send this only when the IRS asks for proof of your car and truck expenses; with your return you just file the totals.</div>
+
+  <section class="page letter">
+    <div class="k">Cover letter</div>
+    {% for para in c.cover_letter.split("\n\n") %}<p>{{ para.strip() }}</p>{% endfor %}
+  </section>
+
+  <section class="page">
+    <div class="k">Tax year {{ year }}</div>
+    <h1>Business vehicle mileage records</h1>
+    <div class="small">{{ org.legal_name or org.name }}{% if org.address %} · {{ org.address }}{% endif %} · prepared {{ printed }}</div>
+    <h2>Summary</h2>{% for para in c.summary.split("\n\n") %}<p>{{ para.strip() }}</p>{% endfor %}
+    <h2>How these records were kept</h2>{% for para in c.methodology.split("\n\n") %}<p>{{ para.strip() }}</p>{% endfor %}
+    {% if rates %}<p class="small">IRS business standard mileage rate{{ "s" if rates|length > 1 }} applied: {% for a, b, r, src in rates %}{{ (r * 100)|round(1) }}¢ per mile from {{ a }} to {{ b }} ({{ src }}){{ "; " if not loop.last }}{% endfor %}.</p>{% endif %}
+
+    <h2>Per vehicle</h2>
+    {% for s in report.summaries %}
+      {% set note = (c.vehicle_notes|selectattr("vehicle", "equalto", s.vehicle.name)|list) %}
+      <h3>{{ s.vehicle.name }}{% if s.vehicle.model %} · {{ s.vehicle.model_year }} {{ s.vehicle.make }} {{ s.vehicle.model }}{% endif %}{% if s.vehicle.vin %} · VIN {{ s.vehicle.vin }}{% endif %}</h3>
+      {% if note %}<p>{{ note[0].note }}</p>{% endif %}
+      <table class="lines">
+        <thead><tr><th colspan="3">Schedule C (Form 1040) {{ year }}, Part IV</th></tr></thead>
+        <tbody>{% for line, q, a in s.schedule_c %}<tr><td>{{ line }}</td><td>{{ q }}</td><td class="num">{{ a }}</td></tr>{% endfor %}
+          <tr><td>9</td><td>Car and truck expenses (standard mileage amount incl. tolls and parking)</td><td class="num"><b>{{ s.standard_deduction|money }}</b></td></tr></tbody>
+      </table>
+      <table class="lines">
+        <thead><tr><th colspan="3">Form 4562, Part V, Section B (if depreciating)</th></tr></thead>
+        <tbody>{% for line, q, a in s.form_4562 %}<tr><td>{{ line }}</td><td>{{ q }}</td><td class="num">{{ a }}</td></tr>{% endfor %}</tbody>
+      </table>
+    {% endfor %}
+    <h2>Statement</h2>{% for para in c.records_statement.split("\n\n") %}<p>{{ para.strip() }}</p>{% endfor %}
+  </section>
+
+  {% for s in report.summaries %}{% set v = s.vehicle %}{% set rows = by_vehicle.get(v.id, []) %}
+  {% if rows %}
+  <section class="page">
+    <div class="k">Mileage log · {{ year }}</div>
+    <h2 style="margin-top:0.2rem">{{ v.name }}{% if v.vin %} · VIN {{ v.vin }}{% endif %}{% if v.plate %} · {{ v.plate }}{% endif %}</h2>
+    <table>
+      <thead><tr><th>Date</th><th>Type</th><th class="num">Odo start</th><th class="num">Odo end</th><th class="num">Miles</th><th>Measured by</th><th>From</th><th>To</th><th>Business purpose</th><th class="num">Tolls</th><th>Logged</th></tr></thead>
+      <tbody>{% for t in rows %}<tr><td>{{ t.trip_date }}</td><td>{{ t.kind }}</td>
+        <td class="num">{{ "{:,}".format(t.start_odometer) if t.start_odometer else "" }}</td><td class="num">{{ "{:,}".format(t.end_odometer) if t.end_odometer else "" }}</td>
+        <td class="num">{{ t.miles|mi }}</td><td>{{ sources.get(t.miles_source, t.miles_source) }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
+        <td class="num">{{ (t.tolls_parking_cents / 100)|money if t.tolls_parking_cents else "" }}</td><td>{{ t.created_at[:10] }}{% if t.id in report.edited %} (edited){% endif %}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td colspan="4">Totals</td><td class="num">{{ (rows|sum(attribute="miles"))|mi }}</td><td colspan="4">business {{ "{:,}".format(s.business) }} · commuting {{ "{:,}".format(s.commuting) }}</td><td class="num">{{ s.tolls_parking|money }}</td><td></td></tr></tfoot>
+    </table>
+    <div class="sig">Signature <span></span> Date <span style="width:8rem"></span></div>
+  </section>
+  {% endif %}{% endfor %}
+</body>
+</html>

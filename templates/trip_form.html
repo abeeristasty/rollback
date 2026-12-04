@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ "Edit trip" if trip else "Log a trip" }}{% endblock %}
 {% block content %}
-<div style="max-width:560px">
-  <h1>{{ "Edit trip" if trip else "Log a trip" }}</h1>
+<div style="max-width:620px">
+  <div class="page-head" style="margin-bottom:1rem"><div><p class="eyebrow">{{ "Edit" if trip else "By odometer" }}</p><h1>{{ "Edit trip" if trip else "Log a trip by odometer" }}</h1>
   <p class="sub">{% if trip %}Logged {{ trip.created_at[:16].replace("T", " ") }} UTC by {{ trip.driver }}. Edits keep the earlier version.
-    {% else %}Log it when you finish the drive: a log kept as you go is what the IRS treats as reliable.{% endif %}</p>
+    {% else %}Odometer readings are the strongest record the IRS accepts. Log it when you finish the drive.{% endif %}</p></div></div>
 
   {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 
@@ -25,10 +25,10 @@
       </div>
     </div>
 
-    <label>Type of trip</label>
-    <div style="display:flex;gap:1rem;flex-wrap:wrap">
-      {% for k, label in [("business", "Business"), ("commuting", "Commuting (home ↔ work)"), ("personal", "Personal")] %}
-        <label class="check" style="margin:0"><input type="radio" name="kind" value="{{ k }}" {{ "checked" if (form.kind or "business") == k }}> {{ label }}</label>
+    <label>Trip type</label>
+    <div class="seg" role="radiogroup">
+      {% for k, label in [("business", "Business"), ("commuting", "Commute"), ("personal", "Personal")] %}
+        <label><input type="radio" name="kind" value="{{ k }}" {{ "checked" if (form.kind or "business") == k }}><span>{{ label }}</span></label>
       {% endfor %}
     </div>
 
@@ -46,9 +46,9 @@
     {% set non_odo = trip and trip.miles_source != "odometer" %}
     <details {{ "open" if non_odo or form.miles }}>
       <summary class="small">No odometer readings? Enter the miles instead</summary>
-      <label for="miles_in">Miles driven {% if non_odo %}<span class="hint">(measured by {{ sources[trip.miles_source] }})</span>{% endif %}</label>
+      <label for="miles_in">Miles driven {% if non_odo %}<span class="hint">(from the {{ sources.get(trip.miles_source, trip.miles_source) }})</span>{% endif %}</label>
       <input id="miles_in" name="miles" type="text" inputmode="decimal" value="{{ (form.miles if non_odo or form.miles else '') or '' }}">
-      <input type="hidden" name="miles_source" value="{{ trip.miles_source if non_odo else 'route' }}">
+
     </details>
 
     <div class="row2">
@@ -64,7 +64,7 @@
 
     <div class="actions">
       <button class="btn" type="submit">{{ "Save changes" if trip else "Log trip" }}</button>
-      <a class="btn ghost" href="{{ url_for('trip_list') if trip else url_for('dashboard') }}">Cancel</a>
+      <a class="btn ghost" href="{{ url_for('trip_list') if trip else url_for('plan') }}">Cancel</a>
     </div>
   </form>
 

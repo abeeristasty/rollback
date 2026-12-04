@@ -46,7 +46,7 @@
       <tbody>
       {% for t in rows %}
         <tr><td>{{ t.trip_date }}</td><td>{{ t.kind }}</td><td class="num">{{ "{:,}".format(t.start_odometer) if t.start_odometer else "" }}</td><td class="num">{{ "{:,}".format(t.end_odometer) if t.end_odometer else "" }}</td>
-          <td class="num">{{ t.miles|mi }}</td><td>{{ sources[t.miles_source] }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
+          <td class="num">{{ t.miles|mi }}</td><td>{{ sources.get(t.miles_source, t.miles_source) }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
           <td class="num">{{ (t.tolls_parking_cents / 100)|money if t.tolls_parking_cents else "" }}</td><td>{{ t.driver }}</td>
           <td>{{ t.created_at[:10] }}{% if t.id in edited %} (edited){% endif %}</td></tr>
       {% endfor %}

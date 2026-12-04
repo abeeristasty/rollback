@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Register your fleet{% endblock %}
 {% block content %}
-<div style="max-width:720px">
-  <p class="muted small" style="margin:0">Step 1 of 1</p>
+<div style="max-width:760px">
+  <div class="page-head" style="margin-bottom:1.2rem"><div><p class="eyebrow">Welcome · set up</p>
   <h1>Register your fleet</h1>
   <p class="sub">Add each vehicle by its VIN. We look it up with the U.S. government's free VIN decoder (NHTSA) to fill in
     the make, model, year and weight class. You'll find the VIN on the driver's side of the dashboard, through the windshield,
-    or on the registration card.</p>
+    or on the registration card.</p></div></div>
 
   <form class="card stack" method="post" action="{{ url_for('add_by_vin') }}" id="vinform">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -14,10 +14,10 @@
     <label for="vin">VIN <span class="hint">(17 characters)</span></label>
     <div style="display:flex;gap:0.5rem">
       <input id="vin" name="vin" type="text" required maxlength="20" autocomplete="off" autocapitalize="characters"
-             spellcheck="false" placeholder="e.g. 1FTBW2CM5HKA10427" style="font-family:ui-monospace,monospace;letter-spacing:0.04em">
-      <button class="btn ghost" type="button" id="lookup" style="white-space:nowrap">Look up</button>
+             spellcheck="false" placeholder="e.g. 1FTBW2CM5HKA10427" class="mono" style="letter-spacing:0.06em;height:48px;font-size:1rem">
+      <button class="btn ghost" type="button" id="lookup" style="height:48px">Look up</button>
     </div>
-    <div id="decoded" class="small" style="margin-top:0.5rem;min-height:1.2em" aria-live="polite"></div>
+    <div id="decoded" class="small" style="margin-top:0.55rem;min-height:1.3em;font-weight:560" aria-live="polite"></div>
     <div class="row2">
       <div><label for="name">Nickname <span class="hint">(optional)</span></label><input id="name" name="name" type="text" placeholder="e.g. Van 2"></div>
       <div><label for="plate">Plate <span class="hint">(optional)</span></label><input id="plate" name="plate" type="text"></div>
@@ -26,7 +26,7 @@
       <div><label for="odometer">Odometer today <span class="hint">(optional)</span></label><input id="odometer" name="odometer" type="text" inputmode="numeric"></div>
       <div><label for="placed_in_service">Started using it for business <span class="hint">(optional)</span></label><input id="placed_in_service" name="placed_in_service" type="date"></div>
     </div>
-    <div class="actions"><button class="btn" type="submit">Add to fleet</button></div>
+    <div class="actions" style="margin-top:1.2rem"><button class="btn" type="submit"><svg class="i"><use href="#i-plus"/></svg>Add to fleet</button></div>
   </form>
 
   <h2>Your fleet{% if vehicles %} ({{ vehicles|length }}){% endif %}</h2>
@@ -40,7 +40,7 @@
     </table></div>
     <form method="post" action="{{ url_for('onboarding_done') }}" class="actions">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="btn" type="submit">Done: go to my dashboard →</button>
+      <button class="btn big" type="submit">Done: log my first trip →</button>
       <span class="small muted">You can add more vehicles later under Fleet.</span>
     </form>
   {% else %}
