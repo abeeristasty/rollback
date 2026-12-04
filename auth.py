@@ -1,71 +1,42 @@
-"""Login for the portal: email + password accounts, session cookie, CSRF, throttling.
-
-Accounts come from two places, merged:
-  - users.json in STATE_DIR (default data/, gitignored), written by `flask --app app add-user EMAIL`
-  - the PORTAL_USERS env var, a JSON object {"email": "<password hash>"}, for Render,
-    whose disk is wiped on every deploy.
-Only password hashes are stored, never passwords.
+"""Accounts, sessions, CSRF and login throttling. Accounts live in the database
+(users table, password hashes only); each belongs to one business (org).
 """
 
 import functools
-import json
-import os
 import secrets
 import time
-from pathlib import Path
 
 from flask import abort, jsonify, make_response, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-# STATE_DIR (e.g. /data, a mounted volume) holds files the app writes; defaults to ./data.
-STATE_DIR = Path(os.environ.get("STATE_DIR") or Path(__file__).parent / "data")
-USERS_FILE = STATE_DIR / "users.json"
+import db
 
+MIN_PASSWORD = 10
 MAX_FAILURES = 5             # failed logins allowed per IP ...
 MAX_FAILURES_PER_EMAIL = 10  # ... and per account, whatever IPs they come from ...
 FAILURE_WINDOW_S = 10 * 60   # ... in this many seconds
 _failures: dict[str, list[float]] = {}
 
-# A real hash of a random string: checked when the email is unknown, so a wrong email
-# takes as long as a wrong password and doesn't reveal which emails have accounts.
+# Checked when the email is unknown, so a wrong email takes as long as a wrong password.
 _DUMMY_HASH = generate_password_hash(secrets.token_hex(16))
 
 
-# ---------- accounts ----------
-
-def load_users() -> dict[str, str]:
-    users: dict[str, str] = {}
-    if USERS_FILE.exists():
-        users.update(json.loads(USERS_FILE.read_text()))
-    env = os.environ.get("PORTAL_USERS", "").strip()
-    if env:
-        users.update(json.loads(env))
-    return {email.strip().lower(): h for email, h in users.items()}
+def hash_password(password: str) -> str:
+    return generate_password_hash(password)
 
 
-def save_user(email: str, password: str) -> str:
-    """Add or update an account in data/users.json. Returns the stored hash."""
-    email = email.strip().lower()
-    users = json.loads(USERS_FILE.read_text()) if USERS_FILE.exists() else {}
-    users[email] = generate_password_hash(password)
-    USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    USERS_FILE.write_text(json.dumps(users, indent=2) + "\n")
-    return users[email]
-
-
-def verify(email: str, password: str) -> bool:
-    stored = load_users().get(email.strip().lower())
-    if stored is None:
+def verify(email: str, password: str):
+    """Returns the user row if the email and password match, else None."""
+    user = db.user_by_email(email)
+    if user is None:
         check_password_hash(_DUMMY_HASH, password)
-        return False
-    return check_password_hash(stored, password)
+        return None
+    return user if check_password_hash(user["password_hash"], password) else None
 
 
 # ---------- throttling ----------
 
 def _client_ip() -> str:
-    # Behind Render's proxy, app.py's ProxyFix sets remote_addr from the proxy's own
-    # X-Forwarded-For entry; a visitor-supplied header can't change it.
     return request.remote_addr or "?"
 
 
@@ -76,7 +47,6 @@ def _recent(key: str) -> int:
 
 
 def too_many_failures(email: str) -> bool:
-    # Per-account limit too, so the lockout holds even if a proxy hides visitors' real IPs.
     return (_recent("ip:" + _client_ip()) >= MAX_FAILURES
             or _recent("email:" + email.strip().lower()) >= MAX_FAILURES_PER_EMAIL)
 
@@ -92,10 +62,12 @@ def clear_failures() -> None:
 
 # ---------- sessions ----------
 
-def log_in(email: str) -> None:
-    session.clear()  # new session id on login
+def log_in(user) -> None:
+    session.clear()  # new session on login
     session.permanent = True
-    session["user"] = email.strip().lower()
+    session["user"] = user["email"]
+    session["uid"] = user["id"]
+    session["org"] = user["org_id"]
     session["csrf"] = secrets.token_urlsafe(32)
 
 
@@ -105,6 +77,10 @@ def log_out() -> None:
 
 def current_user() -> str | None:
     return session.get("user")
+
+
+def current_org() -> int | None:
+    return session.get("org")
 
 
 def safe_next(target: str | None) -> str:
@@ -117,10 +93,10 @@ def safe_next(target: str | None) -> str:
 def login_required(view):
     @functools.wraps(view)
     def wrapped(*args, **kwargs):
-        if current_user():
+        if current_user() and current_org():
             return view(*args, **kwargs)
         if request.path.startswith("/api/"):
-            return jsonify({"flagged": True, "error": "Your session ended. Reload the page and log in."}), 401
+            return jsonify({"error": "Your session ended. Reload the page and log in."}), 401
         return redirect(url_for("login", next=request.full_path.rstrip("?")))
     return wrapped
 
@@ -134,11 +110,10 @@ def csrf_token() -> str:
 
 
 def check_csrf() -> None:
-    """Every POST must carry the session's token, in the form or an X-CSRF-Token header."""
     sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
     expected = session.get("csrf", "")
     if not expected or not secrets.compare_digest(sent, expected):
         message = "Form expired. Reload the page and try again."
         if request.path.startswith("/api/"):
-            abort(make_response(jsonify({"flagged": True, "error": message}), 400))
+            abort(make_response(jsonify({"error": message}), 400))
         abort(400, message)

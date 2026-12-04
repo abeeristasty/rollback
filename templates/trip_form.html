@@ -35,14 +35,21 @@
     <div class="row2">
       <div>
         <label for="start_odometer">Start odometer</label>
-        <input id="start_odometer" name="start_odometer" type="text" inputmode="numeric" required value="{{ form.start_odometer or '' }}">
+        <input id="start_odometer" name="start_odometer" type="text" inputmode="numeric" value="{{ form.start_odometer or '' }}">
       </div>
       <div>
         <label for="end_odometer">End odometer</label>
-        <input id="end_odometer" name="end_odometer" type="text" inputmode="numeric" required value="{{ form.end_odometer or '' }}">
+        <input id="end_odometer" name="end_odometer" type="text" inputmode="numeric" value="{{ form.end_odometer or '' }}">
       </div>
     </div>
     <div class="small muted" id="miles" style="margin-top:0.35rem">&nbsp;</div>
+    {% set non_odo = trip and trip.miles_source != "odometer" %}
+    <details {{ "open" if non_odo or form.miles }}>
+      <summary class="small">No odometer readings? Enter the miles instead</summary>
+      <label for="miles_in">Miles driven {% if non_odo %}<span class="hint">(measured by {{ sources[trip.miles_source] }})</span>{% endif %}</label>
+      <input id="miles_in" name="miles" type="text" inputmode="decimal" value="{{ (form.miles if non_odo or form.miles else '') or '' }}">
+      <input type="hidden" name="miles_source" value="{{ trip.miles_source if non_odo else 'route' }}">
+    </details>
 
     <div class="row2">
       <div><label for="origin">From</label><input id="origin" name="origin" type="text" required value="{{ form.origin or '' }}" placeholder="e.g. Warehouse, 12 Main St"></div>

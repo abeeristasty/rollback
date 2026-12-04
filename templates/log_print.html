@@ -30,7 +30,7 @@
   {% set v = s.vehicle %}
   {% set rows = by_vehicle.get(v.id, []) %}
   <div class="vehicle">
-    <h2>{{ v.name }}{% if v.plate %} · plate {{ v.plate }}{% endif %}</h2>
+    <h2>{{ v.name }}{% if v.model %} · {{ v.model_year }} {{ v.make }} {{ v.model }}{% endif %}{% if v.vin %} · VIN {{ v.vin }}{% endif %}{% if v.plate %} · plate {{ v.plate }}{% endif %}</h2>
     <table class="summary"><tr>
       <td>Placed in service: <b>{{ v.placed_in_service or "not set" }}</b></td>
       <td>Business: <b>{{ "{:,}".format(s.business) }}</b> mi</td>
@@ -41,17 +41,17 @@
     </tr></table>
     {% if rows %}
     <table>
-      <thead><tr><th>Date</th><th>Type</th><th class="num">Odometer start</th><th class="num">Odometer end</th><th class="num">Miles</th>
+      <thead><tr><th>Date</th><th>Type</th><th class="num">Odometer start</th><th class="num">Odometer end</th><th class="num">Miles</th><th>Measured by</th>
         <th>From</th><th>To</th><th>Business purpose</th><th class="num">Tolls/parking</th><th>Driver</th><th>Logged</th></tr></thead>
       <tbody>
       {% for t in rows %}
-        <tr><td>{{ t.trip_date }}</td><td>{{ t.kind }}</td><td class="num">{{ "{:,}".format(t.start_odometer) }}</td><td class="num">{{ "{:,}".format(t.end_odometer) }}</td>
-          <td class="num">{{ "{:,}".format(t.miles) }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
+        <tr><td>{{ t.trip_date }}</td><td>{{ t.kind }}</td><td class="num">{{ "{:,}".format(t.start_odometer) if t.start_odometer else "" }}</td><td class="num">{{ "{:,}".format(t.end_odometer) if t.end_odometer else "" }}</td>
+          <td class="num">{{ t.miles|mi }}</td><td>{{ sources[t.miles_source] }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
           <td class="num">{{ (t.tolls_parking_cents / 100)|money if t.tolls_parking_cents else "" }}</td><td>{{ t.driver }}</td>
           <td>{{ t.created_at[:10] }}{% if t.id in edited %} (edited){% endif %}</td></tr>
       {% endfor %}
       </tbody>
-      <tfoot><tr><td colspan="4">Totals</td><td class="num">{{ "{:,}".format(rows|sum(attribute="miles")) }}</td><td colspan="3">business {{ "{:,}".format(s.business) }} · commuting {{ "{:,}".format(s.commuting) }}</td><td class="num">{{ s.tolls_parking|money }}</td><td colspan="2"></td></tr></tfoot>
+      <tfoot><tr><td colspan="4">Totals</td><td class="num">{{ (rows|sum(attribute="miles"))|mi }}</td><td colspan="4">business {{ "{:,}".format(s.business) }} · commuting {{ "{:,}".format(s.commuting) }}</td><td class="num">{{ s.tolls_parking|money }}</td><td colspan="2"></td></tr></tfoot>
     </table>
     {% else %}<p>No trips logged for {{ year }}.</p>{% endif %}
     <div class="sig">Reviewed by <span></span> Date <span style="width:8rem"></span></div>

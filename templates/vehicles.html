@@ -1,11 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Vehicles{% endblock %}
+{% block title %}Fleet{% endblock %}
 {% block content %}
 <div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap">
-  <div><h1>Vehicles</h1>
+  <div><h1>Fleet</h1>
     <p class="sub">The IRS asks for each vehicle's total miles for the year: enter its odometer on Jan 1 and Dec 31.</p></div>
-  <a class="btn" href="{{ url_for('new_vehicle') }}">+ Add vehicle</a>
+  <a class="btn ghost" href="{{ url_for('new_vehicle') }}">Add without a VIN</a>
 </div>
+<form class="card" method="post" action="{{ url_for('add_by_vin') }}" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin-bottom:1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:1;min-width:16rem"><label class="small" for="vin"><b>Add a vehicle by VIN</b> <span class="muted">(decoded with NHTSA)</span></label>
+    <input id="vin" name="vin" type="text" required maxlength="20" autocapitalize="characters" spellcheck="false"
+           placeholder="17-character VIN" style="font-family:ui-monospace,monospace"></div>
+  <div><label class="small" for="nick">Nickname</label><input id="nick" name="name" type="text" style="width:10rem"></div>
+  <button class="btn" type="submit">Add</button>
+</form>
 <form method="get" style="margin-bottom:1rem"><label class="small muted" for="year">Odometer year</label>
   <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem">
   <button class="btn ghost small" type="submit">Show</button></form>
@@ -16,7 +24,9 @@
     <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap">
       <div>
         <b>{{ v.name }}</b> <span class="muted">{{ v.plate }}</span>{% if not v.active %} <span class="pill">inactive</span>{% endif %}
-        <div class="small muted">{{ v.kind|capitalize }}{% if v.gross_weight_lbs %} · {{ "{:,}".format(v.gross_weight_lbs) }} lbs{% endif %}
+        <div class="small">{{ v.model_year }} {{ v.make }} {{ v.model }}{% if v.body_class %} · {{ v.body_class }}{% endif %}
+          {% if v.vin %}<span class="muted" style="font-family:ui-monospace,monospace"> · VIN {{ v.vin }}</span>{% endif %}</div>
+        <div class="small muted">{{ v.kind|capitalize }}{% if v.gvwr %} · GVWR {{ v.gvwr.split(":")[0] }}{% endif %}{% if v.gross_weight_lbs %} · {{ "{:,}".format(v.gross_weight_lbs) }} lbs{% endif %}
           · in service {{ v.placed_in_service or "date not set" }}
           {% if last_odo[v.id] %} · last odometer {{ "{:,}".format(last_odo[v.id]) }}{% endif %}</div>
       </div>

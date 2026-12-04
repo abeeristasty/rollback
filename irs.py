@@ -31,20 +31,41 @@ def rate_periods(year: int) -> list[tuple[str, str, float, str]]:
     return RATES.get(year, [])
 
 
-def _miles(t) -> int:
-    return t["end_odometer"] - t["start_odometer"]
+def _miles(t) -> float:
+    return float(t["miles"] or 0)
+
+
+def rate_on(day: str) -> float | None:
+    """IRS business rate in effect on a YYYY-MM-DD date, or None if not set here."""
+    for start, end, rate, _src in RATES.get(int(day[:4]), []):
+        if start <= day <= end:
+            return rate
+    return None
+
+
+def trip_value(t, vehicle_kind: str | None = None) -> float | None:
+    """What a business trip is worth at the IRS standard rate (+ tolls and parking).
+    None for non-business trips, heavy trucks, or years without a rate."""
+    if t["kind"] != "business" or (vehicle_kind and vehicle_kind not in STANDARD_RATE_KINDS):
+        return None
+    rate = rate_on(t["trip_date"])
+    if rate is None:
+        return None
+    miles = t["miles"] if t["status"] == "completed" else (t["route_miles"] or t["miles"] or 0)
+    return round(miles * rate + (t["tolls_parking_cents"] or 0) / 100, 2)
 
 
 def vehicle_summary(v, year: int, year_trips: list) -> dict:
     trips = [t for t in year_trips if t["vehicle_id"] == v["id"]]
-    by_kind = defaultdict(int)
+    by_kind = defaultdict(float)
     tolls = 0
     for t in trips:
         by_kind[t["kind"]] += _miles(t)
         if t["kind"] == "business":
             tolls += t["tolls_parking_cents"]
 
-    business, commuting, personal_logged = by_kind["business"], by_kind["commuting"], by_kind["personal"]
+    # Form lines take whole miles.
+    business, commuting, personal_logged = (round(by_kind[k]) for k in ("business", "commuting", "personal"))
     yr = db.vehicle_year(v["id"], year)
     total = None
     if yr and yr["start_odometer"] is not None and yr["end_odometer"] is not None:
@@ -69,7 +90,7 @@ def vehicle_summary(v, year: int, year_trips: list) -> dict:
     elif rate_periods(year):
         deduction = 0.0
         for start, end, rate, src in rate_periods(year):
-            m = sum(_miles(t) for t in trips if t["kind"] == "business" and start <= t["trip_date"] <= end)
+            m = round(sum(_miles(t) for t in trips if t["kind"] == "business" and start <= t["trip_date"] <= end), 1)
             periods.append({"start": start, "end": end, "rate": rate, "source": src, "miles": m,
                             "amount": round(m * rate, 2)})
             deduction += m * rate
@@ -140,9 +161,9 @@ def hvut_status(vehicles: list, year: int) -> list[dict]:
     heavy = [v for v in vehicles if (v["gross_weight_lbs"] or 0) >= HVUT_WEIGHT_LBS]
     for v in heavy:
         limit = HVUT_MILE_LIMIT_AG if v["agricultural"] else HVUT_MILE_LIMIT
-        all_trips = db.trips(vehicle_id=v["id"])
+        all_trips = db.trips(v["org_id"], vehicle_id=v["id"])
         for start, end in hvut_periods(year):
-            miles = sum(_miles(t) for t in all_trips if start.isoformat() <= t["trip_date"] <= end.isoformat())
+            miles = round(sum(_miles(t) for t in all_trips if start.isoformat() <= t["trip_date"] <= end.isoformat()))
             if miles > limit:
                 status = "over"
             elif miles >= 0.8 * limit:
@@ -154,9 +175,9 @@ def hvut_status(vehicles: list, year: int) -> list[dict]:
     return out
 
 
-def year_report(year: int) -> dict:
-    year_trips = db.trips(year=year)
-    vs = db.vehicles(include_inactive=True)
+def year_report(org_id: int, year: int) -> dict:
+    year_trips = db.trips(org_id, year=year)
+    vs = db.vehicles(org_id, include_inactive=True)
     used = {t["vehicle_id"] for t in year_trips}
     summaries = [vehicle_summary(v, year, year_trips) for v in vs if v["active"] or v["id"] in used]
     return {
@@ -164,6 +185,6 @@ def year_report(year: int) -> dict:
         "summaries": summaries,
         "fleet_days": fleet_days(year_trips),
         "hvut": hvut_status(vs, year),
-        "edited": db.edited_trip_ids(year),
+        "edited": db.edited_trip_ids(org_id, year),
         "trip_count": len(year_trips),
     }

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Register your fleet{% endblock %}
+{% block content %}
+<div style="max-width:720px">
+  <p class="muted small" style="margin:0">Step 1 of 1</p>
+  <h1>Register your fleet</h1>
+  <p class="sub">Add each vehicle by its VIN. We look it up with the U.S. government's free VIN decoder (NHTSA) to fill in
+    the make, model, year and weight class. You'll find the VIN on the driver's side of the dashboard, through the windshield,
+    or on the registration card.</p>
+
+  <form class="card stack" method="post" action="{{ url_for('add_by_vin') }}" id="vinform">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="from" value="onboarding">
+    <label for="vin">VIN <span class="hint">(17 characters)</span></label>
+    <div style="display:flex;gap:0.5rem">
+      <input id="vin" name="vin" type="text" required maxlength="20" autocomplete="off" autocapitalize="characters"
+             spellcheck="false" placeholder="e.g. 1FTBW2CM5HKA10427" style="font-family:ui-monospace,monospace;letter-spacing:0.04em">
+      <button class="btn ghost" type="button" id="lookup" style="white-space:nowrap">Look up</button>
+    </div>
+    <div id="decoded" class="small" style="margin-top:0.5rem;min-height:1.2em" aria-live="polite"></div>
+    <div class="row2">
+      <div><label for="name">Nickname <span class="hint">(optional)</span></label><input id="name" name="name" type="text" placeholder="e.g. Van 2"></div>
+      <div><label for="plate">Plate <span class="hint">(optional)</span></label><input id="plate" name="plate" type="text"></div>
+    </div>
+    <div class="row2">
+      <div><label for="odometer">Odometer today <span class="hint">(optional)</span></label><input id="odometer" name="odometer" type="text" inputmode="numeric"></div>
+      <div><label for="placed_in_service">Started using it for business <span class="hint">(optional)</span></label><input id="placed_in_service" name="placed_in_service" type="date"></div>
+    </div>
+    <div class="actions"><button class="btn" type="submit">Add to fleet</button></div>
+  </form>
+
+  <h2>Your fleet{% if vehicles %} ({{ vehicles|length }}){% endif %}</h2>
+  {% if vehicles %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Vehicle</th><th>VIN</th><th>Type</th><th>Plate</th></tr></thead>
+      <tbody>{% for v in vehicles %}
+        <tr><td><b>{{ v.name }}</b><div class="small muted">{{ v.model_year }} {{ v.make }} {{ v.model }}{% if v.body_class %} · {{ v.body_class }}{% endif %}</div></td>
+          <td style="font-family:ui-monospace,monospace">{{ v.vin or "—" }}</td><td>{{ v.kind }}</td><td>{{ v.plate or "—" }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    <form method="post" action="{{ url_for('onboarding_done') }}" class="actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn" type="submit">Done: go to my dashboard →</button>
+      <span class="small muted">You can add more vehicles later under Fleet.</span>
+    </form>
+  {% else %}
+    <p class="muted">No vehicles yet. No VIN handy? <a href="{{ url_for('new_vehicle') }}">Add one by hand</a>.</p>
+  {% endif %}
+</div>
+<script>
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+  const vinEl = document.getElementById("vin"), out = document.getElementById("decoded");
+  async function lookup() {
+    const v = vinEl.value.replace(/[\s-]/g, "").toUpperCase();
+    if (v.length < 17) { out.textContent = v ? `${v.length} of 17 characters` : ""; return; }
+    out.textContent = "Looking up…";
+    try {
+      const r = await fetch("/api/vin/" + encodeURIComponent(v));
+      const d = await r.json();
+      if (d.error) { out.innerHTML = ""; out.append("⚠ " + d.error); return; }
+      if (!d.make) { out.textContent = "NHTSA didn't recognise this VIN. Check it, or add it anyway."; return; }
+      let text = `✓ ${d.model_year} ${d.make} ${d.model} · ${d.body_class}` + (d.gvwr ? ` · ${d.gvwr}` : "");
+      if (!d.check_digit_ok) text += "  ⚠ check digit doesn't match: double-check the VIN";
+      if (d.already) text += "  (already in your fleet)";
+      out.textContent = text;
+    } catch (e) { out.textContent = "Couldn't reach the VIN decoder. You can still add it."; }
+  }
+  document.getElementById("lookup").addEventListener("click", lookup);
+  vinEl.addEventListener("input", () => { if (vinEl.value.replace(/[\s-]/g, "").length === 17) lookup(); });
+</script>
+{% endblock %}

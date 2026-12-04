@@ -1,16 +1,18 @@
-# DEMO ONLY on the free plan: Render's free disk is wiped on every restart and deploy,
-# which would erase the mileage log. For real records use a paid instance with a
-# persistent disk (see README) and set STATE_DIR to the disk's mount path.
+# DEMO on the free plan: Render's free disk is wiped on every restart and deploy, which
+# erases accounts and trips. Fine for showing the app; for real records use a paid
+# instance with a persistent disk and set STATE_DIR to its mount path (see README).
 services:
   - type: web
     name: milelog
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 60
     healthCheckPath: /healthz
     envVars:
-      - key: PORTAL_USERS
-        sync: false
       - key: SECRET_KEY
         generateValue: true
+      - key: DEMO_MODE
+        value: "1"        # shows "Try the demo fleet" on the login page
+      - key: MAPS_CONTACT
+        sync: false       # optional: an email for the free map services' operators

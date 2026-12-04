@@ -6,6 +6,21 @@
   {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <form class="stack card" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="vin">VIN <span class="hint">(optional; fills in make and model)</span></label>
+    <div style="display:flex;gap:0.5rem">
+      <input id="vin" name="vin" type="text" maxlength="20" spellcheck="false" autocapitalize="characters" value="{{ form.vin or '' }}" style="font-family:ui-monospace,monospace">
+      <button class="btn ghost small" type="button" id="decode">Decode</button>
+    </div>
+    <div id="decoded" class="small muted" style="margin-top:0.3rem" aria-live="polite"></div>
+    <div class="row2">
+      <div><label for="make">Make</label><input id="make" name="make" type="text" value="{{ form.make or '' }}"></div>
+      <div><label for="model">Model</label><input id="model" name="model" type="text" value="{{ form.model or '' }}"></div>
+    </div>
+    <div class="row2">
+      <div><label for="model_year">Year</label><input id="model_year" name="model_year" type="text" inputmode="numeric" value="{{ form.model_year or '' }}"></div>
+      <div><label for="body_class">Body</label><input id="body_class" name="body_class" type="text" value="{{ form.body_class or '' }}"></div>
+    </div>
+    <input type="hidden" id="gvwr" name="gvwr" value="{{ form.gvwr or '' }}">
     <div class="row2">
       <div><label for="name">Name</label><input id="name" name="name" type="text" required value="{{ form.name or '' }}" placeholder="e.g. Van 2"></div>
       <div><label for="plate">Plate <span class="hint">(optional)</span></label><input id="plate" name="plate" type="text" value="{{ form.plate or '' }}"></div>
@@ -20,17 +35,32 @@
     </div>
     <label for="gross_weight_lbs">Taxable gross weight, lbs <span class="hint">(trucks of 55,000 lbs or more: tracks the Form 2290 mileage limit)</span></label>
     <input id="gross_weight_lbs" name="gross_weight_lbs" type="text" inputmode="numeric" value="{{ form.gross_weight_lbs or '' }}">
-    <label class="check"><input type="checkbox" name="agricultural" value="1" {{ "checked" if form.agricultural|int }}> Agricultural vehicle (Form 2290 limit is 7,500 miles instead of 5,000)</label>
+    <label class="check"><input type="checkbox" name="agricultural" value="1" {{ "checked" if (form.agricultural or 0)|int }}> Agricultural vehicle (Form 2290 limit is 7,500 miles instead of 5,000)</label>
 
     <h2>Questions the tax forms ask</h2>
-    <label class="check"><input type="checkbox" name="personal_use_off_duty" value="1" {{ "checked" if form.personal_use_off_duty|int }}> Available for personal use during off-duty hours <span class="hint">(Sch. C 45 / Form 4562 line 34)</span></label>
-    <label class="check"><input type="checkbox" name="other_vehicle_personal" value="1" {{ "checked" if form.other_vehicle_personal|int }}> Owner (or spouse) has another vehicle for personal use <span class="hint">(Sch. C 46 / 4562 line 36)</span></label>
-    <label class="check"><input type="checkbox" name="used_by_owner" value="1" {{ "checked" if form.used_by_owner|int }}> Used mainly by an owner of more than 5%, or a relative <span class="hint">(4562 line 35)</span></label>
-    <label class="check"><input type="checkbox" name="active" value="1" {{ "checked" if form.active|int }}> In use (untick to hide it from the trip form)</label>
+    <label class="check"><input type="checkbox" name="personal_use_off_duty" value="1" {{ "checked" if (form.personal_use_off_duty or 0)|int }}> Available for personal use during off-duty hours <span class="hint">(Sch. C 45 / Form 4562 line 34)</span></label>
+    <label class="check"><input type="checkbox" name="other_vehicle_personal" value="1" {{ "checked" if (form.other_vehicle_personal or 0)|int }}> Owner (or spouse) has another vehicle for personal use <span class="hint">(Sch. C 46 / 4562 line 36)</span></label>
+    <label class="check"><input type="checkbox" name="used_by_owner" value="1" {{ "checked" if (form.used_by_owner or 0)|int }}> Used mainly by an owner of more than 5%, or a relative <span class="hint">(4562 line 35)</span></label>
+    <label class="check"><input type="checkbox" name="active" value="1" {{ "checked" if (form.active or 0)|int }}> In use (untick to hide it from the trip form)</label>
     <div class="actions">
       <button class="btn" type="submit">{{ "Save" if vehicle else "Add vehicle" }}</button>
       <a class="btn ghost" href="{{ url_for('vehicle_list') }}">Cancel</a>
     </div>
   </form>
 </div>
+<script>
+  document.getElementById("decode").onclick = async () => {
+    const out = document.getElementById("decoded"), v = document.getElementById("vin").value.replace(/[\s-]/g, "");
+    out.textContent = "Looking up…";
+    try {
+      const d = await (await fetch("/api/vin/" + encodeURIComponent(v))).json();
+      if (d.error) { out.textContent = "⚠ " + d.error; return; }
+      if (!d.make) { out.textContent = "NHTSA didn't recognise this VIN."; return; }
+      for (const k of ["make", "model", "model_year", "body_class", "gvwr"]) document.getElementById(k).value = d[k] || "";
+      if (d.kind) document.getElementById("kind").value = d.kind;
+      const name = document.getElementById("name"); if (!name.value) name.value = `${d.model_year} ${d.make} ${d.model}`;
+      out.textContent = `✓ ${d.model_year} ${d.make} ${d.model} · ${d.body_class}` + (d.check_digit_ok ? "" : "  ⚠ check digit doesn't match");
+    } catch (e) { out.textContent = "Couldn't reach the VIN decoder."; }
+  };
+</script>
 {% endblock %}
