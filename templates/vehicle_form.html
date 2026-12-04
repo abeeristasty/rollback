@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit vehicle" if vehicle else "Add vehicle" }}{% endblock %}
+{% block content %}
+<div style="max-width:560px">
+  <h1>{{ "Edit vehicle" if vehicle else "Add vehicle" }}</h1>
+  {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <form class="stack card" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row2">
+      <div><label for="name">Name</label><input id="name" name="name" type="text" required value="{{ form.name or '' }}" placeholder="e.g. Van 2"></div>
+      <div><label for="plate">Plate <span class="hint">(optional)</span></label><input id="plate" name="plate" type="text" value="{{ form.plate or '' }}"></div>
+    </div>
+    <div class="row2">
+      <div><label for="kind">Type</label>
+        <select id="kind" name="kind">
+          {% for k in ["car", "van", "light truck", "heavy truck"] %}<option value="{{ k }}" {{ "selected" if form.kind == k }}>{{ k|capitalize }}</option>{% endfor %}
+        </select></div>
+      <div><label for="placed_in_service">Placed in service for business <span class="hint">(Sch. C line 43)</span></label>
+        <input id="placed_in_service" name="placed_in_service" type="date" value="{{ form.placed_in_service or '' }}"></div>
+    </div>
+    <label for="gross_weight_lbs">Taxable gross weight, lbs <span class="hint">(trucks of 55,000 lbs or more: tracks the Form 2290 mileage limit)</span></label>
+    <input id="gross_weight_lbs" name="gross_weight_lbs" type="text" inputmode="numeric" value="{{ form.gross_weight_lbs or '' }}">
+    <label class="check"><input type="checkbox" name="agricultural" value="1" {{ "checked" if form.agricultural|int }}> Agricultural vehicle (Form 2290 limit is 7,500 miles instead of 5,000)</label>
+
+    <h2>Questions the tax forms ask</h2>
+    <label class="check"><input type="checkbox" name="personal_use_off_duty" value="1" {{ "checked" if form.personal_use_off_duty|int }}> Available for personal use during off-duty hours <span class="hint">(Sch. C 45 / Form 4562 line 34)</span></label>
+    <label class="check"><input type="checkbox" name="other_vehicle_personal" value="1" {{ "checked" if form.other_vehicle_personal|int }}> Owner (or spouse) has another vehicle for personal use <span class="hint">(Sch. C 46 / 4562 line 36)</span></label>
+    <label class="check"><input type="checkbox" name="used_by_owner" value="1" {{ "checked" if form.used_by_owner|int }}> Used mainly by an owner of more than 5%, or a relative <span class="hint">(4562 line 35)</span></label>
+    <label class="check"><input type="checkbox" name="active" value="1" {{ "checked" if form.active|int }}> In use (untick to hide it from the trip form)</label>
+    <div class="actions">
+      <button class="btn" type="submit">{{ "Save" if vehicle else "Add vehicle" }}</button>
+      <a class="btn ghost" href="{{ url_for('vehicle_list') }}">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

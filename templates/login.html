@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · {{ portal_name }}</title>
+  <style>
+    :root { color-scheme: light; --ink: #1b1f24; --muted: #5d6670; --line: #e3e6ea; --bg: #f6f7f9; --accent: #0f6e56; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.45 system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); padding: 1.5rem; }
+    .card { width: 100%; max-width: 380px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 1.75rem; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .sub { color: var(--muted); margin: 0.25rem 0 1.25rem; font-size: 0.9rem; }
+    label { display: block; font-weight: 600; font-size: 0.88rem; margin: 0.9rem 0 0.3rem; }
+    input[type=email], input[type=password] { width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #c8ced5; border-radius: 8px; font: inherit; }
+    input:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+    button { width: 100%; margin-top: 1.25rem; padding: 0.65rem; border-radius: 8px; border: 0; background: var(--ink); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .error { margin-top: 1rem; padding: 0.6rem 0.75rem; border-radius: 8px; background: #fdecea; border: 1px solid #f2c2bb; font-size: 0.9rem; }
+    .note { margin-top: 1rem; color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <form class="card" method="post" action="{{ url_for('login', next=next_url) }}">
+    <h1>{{ portal_name }}</h1>
+    <p class="sub">Business mileage log</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" required autofocus value="{{ email or '' }}">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Log in</button>
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+    {% if no_accounts %}
+      <div class="note">No accounts yet. Create one on the server with
+        <code>flask --app app add-user you@example.com</code>.</div>
+    {% endif %}
+  </form>
+</body>
+</html>

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit trip" if trip else "Log a trip" }}{% endblock %}
+{% block content %}
+<div style="max-width:560px">
+  <h1>{{ "Edit trip" if trip else "Log a trip" }}</h1>
+  <p class="sub">{% if trip %}Logged {{ trip.created_at[:16].replace("T", " ") }} UTC by {{ trip.driver }}. Edits keep the earlier version.
+    {% else %}Log it when you finish the drive: a log kept as you go is what the IRS treats as reliable.{% endif %}</p>
+
+  {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+  <form class="stack card" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="row2">
+      <div>
+        <label for="vehicle_id">Vehicle</label>
+        <select id="vehicle_id" name="vehicle_id" required>
+          {% for v in vehicles %}
+            <option value="{{ v.id }}" {{ "selected" if form.vehicle_id|string == v.id|string }}>{{ v.name }}{% if v.plate %} ({{ v.plate }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="trip_date">Date</label>
+        <input id="trip_date" name="trip_date" type="date" required value="{{ form.trip_date or '' }}">
+      </div>
+    </div>
+
+    <label>Type of trip</label>
+    <div style="display:flex;gap:1rem;flex-wrap:wrap">
+      {% for k, label in [("business", "Business"), ("commuting", "Commuting (home ↔ work)"), ("personal", "Personal")] %}
+        <label class="check" style="margin:0"><input type="radio" name="kind" value="{{ k }}" {{ "checked" if (form.kind or "business") == k }}> {{ label }}</label>
+      {% endfor %}
+    </div>
+
+    <div class="row2">
+      <div>
+        <label for="start_odometer">Start odometer</label>
+        <input id="start_odometer" name="start_odometer" type="text" inputmode="numeric" required value="{{ form.start_odometer or '' }}">
+      </div>
+      <div>
+        <label for="end_odometer">End odometer</label>
+        <input id="end_odometer" name="end_odometer" type="text" inputmode="numeric" required value="{{ form.end_odometer or '' }}">
+      </div>
+    </div>
+    <div class="small muted" id="miles" style="margin-top:0.35rem">&nbsp;</div>
+
+    <div class="row2">
+      <div><label for="origin">From</label><input id="origin" name="origin" type="text" required value="{{ form.origin or '' }}" placeholder="e.g. Warehouse, 12 Main St"></div>
+      <div><label for="destination">To</label><input id="destination" name="destination" type="text" required value="{{ form.destination or '' }}" placeholder="e.g. Acme Corp, Newark"></div>
+    </div>
+
+    <label for="purpose">Business purpose <span class="hint">(required for business trips)</span></label>
+    <input id="purpose" name="purpose" type="text" value="{{ form.purpose or '' }}" placeholder="e.g. Deliver order #1042 to Acme">
+
+    <label for="tolls_parking">Tolls &amp; parking, $ <span class="hint">(optional, business trips)</span></label>
+    <input id="tolls_parking" name="tolls_parking" type="text" inputmode="decimal" value="{{ form.tolls_parking or '' }}" placeholder="0.00">
+
+    <div class="actions">
+      <button class="btn" type="submit">{{ "Save changes" if trip else "Log trip" }}</button>
+      <a class="btn ghost" href="{{ url_for('trip_list') if trip else url_for('dashboard') }}">Cancel</a>
+    </div>
+  </form>
+
+  {% if trip %}
+    <form method="post" action="{{ url_for('delete_trip', trip_id=trip.id) }}" onsubmit="return confirm('Remove this trip from the log? A copy stays in its history.')" style="margin-top:1rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn danger small" type="submit">Remove trip</button>
+    </form>
+    {% if history %}
+      <h2>History</h2>
+      <ul class="small">{% for h in history %}<li>{{ h.action }} by {{ h.changed_by }} at {{ h.changed_at[:16].replace("T", " ") }} UTC</li>{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+</div>
+
+<script>
+  // Pre-fill start odometer from the vehicle's last known reading, and show the trip's miles.
+  const lastOdo = {{ last_odo|tojson }};
+  const veh = document.getElementById("vehicle_id"), s = document.getElementById("start_odometer"),
+        e = document.getElementById("end_odometer"), out = document.getElementById("miles");
+  const num = el => parseInt(el.value.replace(/,/g, ""), 10);
+  function fill() { const v = lastOdo[veh.value]; if (v != null && !s.dataset.touched) s.value = v; show(); }
+  function show() {
+    const a = num(s), b = num(e);
+    out.textContent = (a >= 0 && b > a) ? (b - a).toLocaleString() + " miles" : " ";
+  }
+  s.addEventListener("input", () => { s.dataset.touched = 1; show(); });
+  e.addEventListener("input", show);
+  veh.addEventListener("change", fill);
+  if (!s.value) fill(); else show();
+</script>
+{% endblock %}

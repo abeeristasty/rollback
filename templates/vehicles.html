@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Vehicles{% endblock %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap">
+  <div><h1>Vehicles</h1>
+    <p class="sub">The IRS asks for each vehicle's total miles for the year: enter its odometer on Jan 1 and Dec 31.</p></div>
+  <a class="btn" href="{{ url_for('new_vehicle') }}">+ Add vehicle</a>
+</div>
+<form method="get" style="margin-bottom:1rem"><label class="small muted" for="year">Odometer year</label>
+  <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem">
+  <button class="btn ghost small" type="submit">Show</button></form>
+
+{% for v in vehicles %}
+  {% set y = years[v.id] %}
+  <div class="card" id="v{{ v.id }}" style="margin-bottom:0.75rem{% if not v.active %};opacity:0.65{% endif %}">
+    <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap">
+      <div>
+        <b>{{ v.name }}</b> <span class="muted">{{ v.plate }}</span>{% if not v.active %} <span class="pill">inactive</span>{% endif %}
+        <div class="small muted">{{ v.kind|capitalize }}{% if v.gross_weight_lbs %} · {{ "{:,}".format(v.gross_weight_lbs) }} lbs{% endif %}
+          · in service {{ v.placed_in_service or "date not set" }}
+          {% if last_odo[v.id] %} · last odometer {{ "{:,}".format(last_odo[v.id]) }}{% endif %}</div>
+      </div>
+      <a class="btn small ghost" href="{{ url_for('edit_vehicle', vehicle_id=v.id) }}">Edit details</a>
+    </div>
+    <form method="post" action="{{ url_for('save_odometer', vehicle_id=v.id) }}" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin-top:0.75rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="year" value="{{ year }}">
+      <div><label class="small muted" for="s{{ v.id }}">Odometer Jan 1, {{ year }}</label><br>
+        <input id="s{{ v.id }}" name="start_odometer" type="text" inputmode="numeric" style="width:10rem" value="{{ y.start_odometer if y and y.start_odometer is not none else '' }}"></div>
+      <div><label class="small muted" for="e{{ v.id }}">Odometer Dec 31, {{ year }}</label><br>
+        <input id="e{{ v.id }}" name="end_odometer" type="text" inputmode="numeric" style="width:10rem" value="{{ y.end_odometer if y and y.end_odometer is not none else '' }}"></div>
+      <button class="btn small" type="submit">Save readings</button>
+    </form>
+  </div>
+{% else %}
+  <p class="muted">No vehicles yet.</p>
+{% endfor %}
+{% endblock %}

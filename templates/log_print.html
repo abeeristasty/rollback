@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mileage log {{ year }} · {{ business_name }}</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font: 11px/1.4 system-ui, -apple-system, sans-serif; color: #111; margin: 1.5rem; }
+    h1 { font-size: 18px; margin: 0; } h2 { font-size: 14px; margin: 1.5rem 0 0.3rem; page-break-after: avoid; }
+    .meta { color: #444; margin: 0.25rem 0 1rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; }
+    th, td { border: 1px solid #999; padding: 3px 5px; text-align: left; vertical-align: top; }
+    th { background: #eee; font-size: 10px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tfoot td { font-weight: 700; background: #f6f6f6; }
+    .summary td { border: 0; padding: 1px 12px 1px 0; }
+    .vehicle { page-break-inside: auto; page-break-after: always; }
+    .vehicle:last-of-type { page-break-after: auto; }
+    .bar { margin-bottom: 1rem; } .bar button { font: inherit; padding: 6px 12px; }
+    .sig { margin-top: 1.25rem; } .sig span { display: inline-block; width: 16rem; border-bottom: 1px solid #333; margin-right: 2rem; }
+    @media print { .bar { display: none; } body { margin: 0.4in; } }
+  </style>
+</head>
+<body>
+  <div class="bar"><button onclick="window.print()">Print / Save as PDF</button></div>
+  <h1>Business mileage log · {{ year }}</h1>
+  <div class="meta">{{ business_name }} · printed {{ printed }} · each trip shows when it was logged (UTC). "Edited" marks trips changed after logging; earlier versions are kept.</div>
+
+  {% for s in summaries %}
+  {% set v = s.vehicle %}
+  {% set rows = by_vehicle.get(v.id, []) %}
+  <div class="vehicle">
+    <h2>{{ v.name }}{% if v.plate %} · plate {{ v.plate }}{% endif %}</h2>
+    <table class="summary"><tr>
+      <td>Placed in service: <b>{{ v.placed_in_service or "not set" }}</b></td>
+      <td>Business: <b>{{ "{:,}".format(s.business) }}</b> mi</td>
+      <td>Commuting: <b>{{ "{:,}".format(s.commuting) }}</b> mi</td>
+      <td>Other: <b>{{ "{:,}".format(s.other) }}</b> mi</td>
+      <td>Total: <b>{{ "{:,}".format(s.total) if s.total_known else "odometer readings not entered" }}</b></td>
+      <td>Business use: <b>{{ s.business_pct }}%</b></td>
+    </tr></table>
+    {% if rows %}
+    <table>
+      <thead><tr><th>Date</th><th>Type</th><th class="num">Odometer start</th><th class="num">Odometer end</th><th class="num">Miles</th>
+        <th>From</th><th>To</th><th>Business purpose</th><th class="num">Tolls/parking</th><th>Driver</th><th>Logged</th></tr></thead>
+      <tbody>
+      {% for t in rows %}
+        <tr><td>{{ t.trip_date }}</td><td>{{ t.kind }}</td><td class="num">{{ "{:,}".format(t.start_odometer) }}</td><td class="num">{{ "{:,}".format(t.end_odometer) }}</td>
+          <td class="num">{{ "{:,}".format(t.miles) }}</td><td>{{ t.origin }}</td><td>{{ t.destination }}</td><td>{{ t.purpose }}</td>
+          <td class="num">{{ (t.tolls_parking_cents / 100)|money if t.tolls_parking_cents else "" }}</td><td>{{ t.driver }}</td>
+          <td>{{ t.created_at[:10] }}{% if t.id in edited %} (edited){% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="4">Totals</td><td class="num">{{ "{:,}".format(rows|sum(attribute="miles")) }}</td><td colspan="3">business {{ "{:,}".format(s.business) }} · commuting {{ "{:,}".format(s.commuting) }}</td><td class="num">{{ s.tolls_parking|money }}</td><td colspan="2"></td></tr></tfoot>
+    </table>
+    {% else %}<p>No trips logged for {{ year }}.</p>{% endif %}
+    <div class="sig">Reviewed by <span></span> Date <span style="width:8rem"></span></div>
+  </div>
+  {% endfor %}
+</body>
+</html>

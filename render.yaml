@@ -1,0 +1,16 @@
+# DEMO ONLY on the free plan: Render's free disk is wiped on every restart and deploy,
+# which would erase the mileage log. For real records use a paid instance with a
+# persistent disk (see README) and set STATE_DIR to the disk's mount path.
+services:
+  - type: web
+    name: milelog
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORTAL_USERS
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true

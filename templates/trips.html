@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Trips{% endblock %}
+{% block content %}
+<h1>Trips</h1>
+<form method="get" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:end;margin:0.75rem 0 1rem">
+  <div><label class="small muted" for="year">Year</label><br>
+    <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem"></div>
+  <div><label class="small muted" for="vehicle_id">Vehicle</label><br>
+    <select id="vehicle_id" name="vehicle_id" style="min-width:12rem">
+      <option value="">All vehicles</option>
+      {% for v in vehicles %}<option value="{{ v.id }}" {{ "selected" if vehicle_id == v.id }}>{{ v.name }}</option>{% endfor %}
+    </select></div>
+  <button class="btn ghost" type="submit">Show</button>
+  <a class="btn" href="{{ url_for('new_trip') }}" style="margin-left:auto">+ Log a trip</a>
+</form>
+
+{% if trips %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th class="num">Start</th><th class="num">End</th><th class="num">Miles</th><th>Route</th><th>Purpose</th><th>Driver</th><th></th></tr></thead>
+  <tbody>
+  {% for t in trips %}
+    <tr>
+      <td>{{ t.trip_date }}</td><td>{{ t.vehicle_name }}</td>
+      <td><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
+      <td class="num">{{ "{:,}".format(t.start_odometer) }}</td><td class="num">{{ "{:,}".format(t.end_odometer) }}</td>
+      <td class="num"><b>{{ "{:,}".format(t.miles) }}</b></td>
+      <td>{{ t.origin }} → {{ t.destination }}</td><td>{{ t.purpose }}</td>
+      <td class="small muted">{{ t.driver }}{% if t.id in edited %}<br>edited{% endif %}</td>
+      <td><a class="btn small ghost" href="{{ url_for('edit_trip', trip_id=t.id) }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="small muted">{{ trips|length }} trip(s), {{ "{:,}".format(trips|sum(attribute="miles")) }} miles.</p>
+{% else %}
+  <p class="muted">No trips for {{ year }}{% if vehicle_id %} on this vehicle{% endif %}.</p>
+{% endif %}
+{% endblock %}

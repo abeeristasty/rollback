@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}IRS reports{% endblock %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap">
+  <div><h1>IRS reports · {{ year }}</h1>
+    <p class="sub">What to keep, and which numbers go on which lines.</p></div>
+  <form method="get"><label class="small muted" for="year">Tax year</label>
+    <input id="year" name="year" type="number" value="{{ year }}" min="2000" max="2100" style="width:7rem">
+    <button class="btn ghost small" type="submit">Show</button></form>
+</div>
+
+<div class="card">
+  <b>How this works with the IRS.</b> You don't send the mileage log to the IRS. You keep it, and it's your proof if
+  you're ever asked. What you file are the totals below: on <b>Schedule C (Form 1040), Part IV</b> if you take the
+  standard mileage rate and don't otherwise file Form 4562, or on <b>Form 4562, Part V</b> if you depreciate the
+  vehicle. Keep the log at least 3 years after you file.
+  <div class="actions">
+    <a class="btn" href="{{ url_for('log_print', year=year) }}" target="_blank">Printable log (save as PDF)</a>
+    <a class="btn ghost" href="{{ url_for('log_csv', year=year) }}">Download log (CSV)</a>
+  </div>
+</div>
+
+{% if rates %}
+  <p class="small muted" style="margin-top:0.75rem">IRS business standard mileage rate for {{ year }}:
+  {% for start, end, rate, src in rates %}{{ (rate * 100)|round(1) }}¢/mile {{ start[5:] }} to {{ end[5:] }} ({{ src }}){{ "; " if not loop.last }}{% endfor %}.</p>
+{% endif %}
+
+{% if report.fleet_days %}
+  <div class="warn"><b>Fleet rule:</b> if you use 5 or more vehicles for business at the same time, the IRS doesn't
+    allow the standard mileage rate for any of them; you'd use actual expenses instead (Pub. 463). These days had business
+    trips in 5+ vehicles. Check whether they were on the road at the same time:
+    {% for d, n in report.fleet_days[:10] %}{{ d }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}{% if report.fleet_days|length > 10 %} and {{ report.fleet_days|length - 10 }} more{% endif %}.</div>
+{% endif %}
+
+{% for s in report.summaries %}
+  <h2>{{ s.vehicle.name }} <span class="muted small">{{ s.vehicle.plate }}</span></h2>
+  {% for w in s.warnings %}<div class="warn">⚠ {{ w }}</div>{% endfor %}
+  <div class="grid">
+    <div class="card stat"><div class="n">{{ "{:,}".format(s.business) }}</div><div class="l">business miles · {{ s.business_pct }}% of use</div></div>
+    <div class="card stat"><div class="n">{{ s.standard_deduction|money }}</div><div class="l">standard mileage amount for line 9
+      {% for p in s.periods %}<br>{{ "{:,}".format(p.miles) }} mi × {{ (p.rate*100)|round(1) }}¢ = {{ p.amount|money }}{% endfor %}
+      {% if s.tolls_parking %}<br>+ tolls &amp; parking {{ s.tolls_parking|money }}{% endif %}</div></div>
+    <div class="card stat"><div class="n">{{ "{:,}".format(s.total) if s.total_known else "—" }}</div><div class="l">total miles from odometer readings</div></div>
+  </div>
+  <div class="grid" style="margin-top:0.75rem">
+    <div class="table-wrap"><table>
+      <thead><tr><th colspan="3">Schedule C (Form 1040) 2026 · Part IV</th></tr></thead>
+      <tbody>{% for line, q, a in s.schedule_c %}<tr><td class="small muted" style="width:3.2rem">{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th colspan="3">Form 4562 · Part V, Section B</th></tr></thead>
+      <tbody>{% for line, q, a in s.form_4562 %}<tr><td class="small muted" style="width:3.2rem">{{ line }}</td><td>{{ q }}</td><td class="num"><b>{{ a }}</b></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+{% else %}
+  <p class="muted">No vehicles yet.</p>
+{% endfor %}
+
+{% if report.hvut %}
+  <h2>Form 2290 (heavy vehicles, 55,000 lbs and over)</h2>
+  <p class="small muted">A heavy vehicle used 5,000 miles or less (7,500 agricultural) in a July–June period can be reported as suspended. Miles count every logged trip, business or not.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Vehicle</th><th>Period</th><th class="num">Miles</th><th class="num">Limit</th><th>Status</th></tr></thead>
+    <tbody>{% for h in report.hvut %}<tr><td>{{ h.vehicle.name }}</td><td>{{ h.start }} to {{ h.end }}</td><td class="num">{{ "{:,}".format(h.miles) }}</td><td class="num">{{ "{:,}".format(h.limit) }}</td>
+      <td>{{ {"under": "Under the limit", "close": "Close to the limit", "over": "Over the limit"}[h.status] }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+{% endif %}
+
+<h2>Business name on the log</h2>
+<form method="post" action="{{ url_for('save_settings') }}" style="display:flex;gap:0.5rem;max-width:520px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ year }}">
+  <input name="business_name" type="text" value="{{ business_name }}" aria-label="Business name">
+  <button class="btn ghost" type="submit">Save</button>
+</form>
+
+<p class="note">Figures follow IRS Pub. 463, the 2026 Schedule C and its instructions, the 2025 Form 4562 (the latest
+  published), and the Form 2290 instructions (July 2026). This app prepares numbers and records; it doesn't file anything
+  and isn't tax advice. Check with your tax preparer, especially on the fleet rule and depreciation.</p>
+{% endblock %}
