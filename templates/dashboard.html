@@ -223,7 +223,7 @@
       ("All trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
       ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
       ("Fleet", "years & odometers", url_for("vehicle_list"), "truck", "t1", "fleet vehicles odometer"),
-      ("Team", "invite drivers", url_for("team"), "users", "t0", "team drivers invite members people"),
+      ("Drivers", "join code · approvals", url_for("team"), "users", "t0", "team drivers invite members people join code approve"),
       ("Reimbursement", "monthly statements", url_for("reimbursements"), "file", "t2", "reimbursement pay statement employee monthly"),
       ("Settings", "business · password", url_for("settings"), "gear", "t3", "settings account password business"),
     ] %}{% else %}{% set tools = [

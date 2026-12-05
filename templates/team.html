@@ -1,8 +1,37 @@
 {% extends "base.html" %}
-{% block title %}Team{% endblock %}
+{% block title %}Drivers{% endblock %}
 {% block content %}
-<div class="page-head"><div><p class="eyebrow">Account</p><h1>Team</h1>
-  <p class="sub">Invite drivers. Each one logs their own trips into your records and sees only those; you see everything.</p></div></div>
+<div class="page-head"><div><p class="eyebrow">Your team</p><h1>Drivers</h1>
+  <p class="sub">Each driver logs their own trips into your records and sees only those; you see everything.</p></div></div>
+
+<div class="joincard">
+  <div>
+    <div class="l">Join code</div>
+    <div class="code" id="joincode">{{ join_code[:4] }}-{{ join_code[4:] }}</div>
+    <div class="s">Drivers pick <b>I drive for a business</b> when they sign up and enter this code. You approve each one below.</div>
+    {% if is_demo %}<div class="s" style="margin-top:0.4rem;color:#fbbf24">The shared demo doesn't accept drivers. Create your own account to get a working code.</div>{% endif %}
+  </div>
+  <div class="acts">
+    <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('joincode').textContent).then(() => toast('Code copied'))">Copy code</button>
+    <form method="post" action="{{ url_for('new_join_code') }}" onsubmit="return confirm('Make a new code? The current one stops working.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost" type="submit" {{ "disabled" if is_demo }}>New code</button></form>
+  </div>
+</div>
+
+{% if requests %}
+<h2>Asking to join <span class="pill" style="background:var(--money);color:#fff">{{ requests|length }}</span></h2>
+<div class="card flush" style="margin-bottom:1rem">
+  {% for u in requests %}
+    <div class="req">
+      <div class="w"><b>{{ u.name or u.email }}</b><div class="small muted">{{ u.email }} · asked {{ u.created_at[:10] }}</div></div>
+      <form method="post" action="{{ url_for('decline_driver', user_id=u.id) }}" onsubmit="return confirm('Decline {{ u.email }}? Their account is removed.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small ghost" type="submit">Decline</button></form>
+      <form method="post" action="{{ url_for('approve_driver', user_id=u.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small" type="submit"><svg class="i"><use href="#i-check"/></svg>Approve</button></form>
+    </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 {% if new_link %}
 <div class="card" style="margin-bottom:1rem;border-color:var(--ink)">
@@ -23,7 +52,7 @@
 
 <form class="card stack" method="post" style="margin-bottom:1rem">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label for="email">Invite a driver by email</label>
+  <label for="email">Or invite a driver by email <span class="hint">(they're approved as soon as they join)</span></label>
   <div style="display:flex;gap:0.5rem;flex-wrap:wrap"><input id="email" name="email" type="email" required placeholder="driver@example.com" style="flex:1;min-width:14rem">
     <button class="btn" type="submit" {{ "disabled" if is_demo }}><svg class="i"><use href="#i-plus"/></svg>Create invite</button></div>
   {% if is_demo %}<p class="tiny faint" style="margin:0.5rem 0 0">The shared demo can't invite people.</p>{% endif %}
@@ -65,5 +94,17 @@
   {% endfor %}
 </div>
 {% endif %}
-<style>.mini { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; } .mini:last-child { border-bottom: 0; } .mini .w { flex: 1 1 0; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }</style>
+<style>
+  .joincard { display: flex; justify-content: space-between; align-items: center; gap: 1.2rem; flex-wrap: wrap; background: var(--ink); color: #fff; border-radius: 18px; padding: 1.2rem 1.4rem; margin-bottom: 1rem; }
+  .joincard .l { color: #a3a3a3; font-size: 0.8rem; font-weight: 560; }
+  .joincard .code { font: 750 clamp(1.8rem, 7vw, 2.4rem)/1.1 var(--mono); letter-spacing: 0.08em; margin: 0.2rem 0 0.35rem; }
+  .joincard .s { color: #a3a3a3; font-size: 0.82rem; max-width: 46ch; }
+  .joincard .s b { color: #fff; }
+  .joincard .acts { display: flex; gap: 0.5rem; }
+  .joincard .btn { background: #fff; color: var(--ink); border-color: #fff; }
+  .joincard .btn.ghost { background: transparent; color: #fff; border-color: #444; }
+  .req { display: flex; align-items: center; gap: 0.6rem; padding: 0.8rem 1rem; border-bottom: 1px solid var(--line); }
+  .req:last-child { border-bottom: 0; }
+  .req .w { flex: 1 1 0; width: 0; overflow: hidden; }
+  .mini { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; } .mini:last-child { border-bottom: 0; } .mini .w { flex: 1 1 0; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }</style>
 {% endblock %}
