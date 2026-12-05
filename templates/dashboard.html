@@ -1,128 +1,370 @@
 {% extends "base.html" %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}Home{% endblock %}
 {% block head %}
 <style>
-  .hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.85rem; margin-bottom: 0.85rem; }
-  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
-  .bank { background: var(--ink); color: #fff; border-radius: 18px; padding: 1.5rem 1.6rem; position: relative; overflow: hidden; }
-  .bank::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; border: 36px solid #ffffff0d; }
-  .bank .l { color: #a3a3a3; font-size: 0.9rem; font-weight: 520; }
-  .bank .n { font-size: clamp(2.4rem, 5vw, 3.4rem); font-weight: 780; letter-spacing: -0.045em; line-height: 1.05; margin: 0.35rem 0 0.2rem; font-variant-numeric: tabular-nums; }
-  .bank .s { color: #a3a3a3; font-size: 0.82rem; max-width: 52ch; }
-  .bank .row { display: flex; gap: 1.6rem; margin-top: 1.2rem; flex-wrap: wrap; }
-  .bank .row b { display: block; font-size: 1.15rem; color: #fff; letter-spacing: -0.02em; }
-  .bank .row span { color: #a3a3a3; font-size: 0.8rem; }
-  .bank .btn { background: #fff; color: var(--ink); border-color: #fff; margin-top: 1.3rem; }
-  .side-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; }
-  .trip-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1.1rem; border-bottom: 1px solid var(--line); }
-  .trip-row:last-child { border-bottom: 0; }
-  .trip-row .when { width: 3.2rem; text-align: center; flex: none; }
-  .trip-row .when b { display: block; font-size: 1.15rem; letter-spacing: -0.02em; line-height: 1.1; }
-  .trip-row .when span { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .trip-row .what { flex: 1; min-width: 0; }
-  .trip-row .what .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .trip-row .what .d { color: var(--muted); font-size: 0.83rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .trip-row .amt { text-align: right; flex: none; }
-  .trip-row .amt b { display: block; font-variant-numeric: tabular-nums; }
-  .trip-row form { flex: none; }
-  .bar { height: 6px; border-radius: 9px; background: #eee; overflow: hidden; margin-top: 0.4rem; }
-  .bar i { display: block; height: 100%; background: var(--ink); }
+  .home-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.2rem; }
+  .finder { position: relative; width: min(340px, 100%); }
+  .finder input { width: 100%; height: 40px; padding: 0 2.4rem 0 2.3rem; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; font: inherit; font-size: 0.92rem; color: var(--ink); -webkit-appearance: none; appearance: none; }
+  .finder input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(10,10,10,.08); }
+  .finder input::-webkit-search-cancel-button { display: none; }
+  .finder svg { position: absolute; left: 0.75rem; top: 11px; width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; }
+  .finder kbd { position: absolute; right: 0.6rem; top: 9px; font: 600 0.72rem var(--font); color: var(--faint); border: 1px solid var(--line-2); border-radius: 6px; padding: 1px 6px; background: #fafafa; }
+
+  /* money strip */
+  .strip { display: flex; align-items: center; gap: 2rem; flex-wrap: wrap; background: var(--ink); color: #fff; border-radius: 18px; padding: 1.1rem 1.4rem; margin-bottom: 0.4rem; }
+  .strip .big { font-size: clamp(1.9rem, 4vw, 2.5rem); font-weight: 780; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .strip .l { color: #a3a3a3; font-size: 0.8rem; font-weight: 520; margin-top: 0.3rem; }
+  .strip .kv b { display: block; font-size: 1.1rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .strip .kv span { color: #a3a3a3; font-size: 0.78rem; }
+  .strip .grow { flex: 1; }
+  .strip .btn { background: #fff; color: var(--ink); border-color: #fff; }
+
+  /* the gallery */
+  .shelf h2 { display: flex; align-items: baseline; gap: 0.5rem; margin: 2rem 0 0.9rem; }
+  .shelf h2 .c { color: var(--faint); font-weight: 560; font-size: 0.9rem; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 1.5rem 0.5rem; }
+  @media (max-width: 640px) { .apps { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 1.2rem 0.25rem; } }
+  .app { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0.4rem 0.2rem; border-radius: 14px; cursor: pointer; text-align: center; min-width: 0; -webkit-tap-highlight-color: transparent; }
+  .app:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .ico { position: relative; width: 76px; height: 76px; border-radius: 22.5%; display: grid; place-items: center; flex: none;
+         box-shadow: 0 1px 1px rgba(0,0,0,.08), 0 6px 16px -6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.25);
+         transition: transform .18s cubic-bezier(.3,.7,.4,1.4), box-shadow .18s; }
+  @media (max-width: 640px) { .ico { width: 62px; height: 62px; } }
+  .app:hover .ico { transform: translateY(-3px) scale(1.06); box-shadow: 0 2px 2px rgba(0,0,0,.08), 0 14px 24px -8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.25); }
+  .app:active .ico { transform: scale(0.95); }
+  .ico svg { width: 72%; height: 72%; overflow: visible; }
+  .ico .badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #fff; color: var(--ink); font: 700 0.72rem/22px var(--font); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .ico .flag { position: absolute; bottom: -7px; left: 50%; transform: translateX(-50%); background: var(--money); color: #fff; font: 700 0.62rem/1 var(--font); padding: 3px 6px; border-radius: 6px; letter-spacing: 0.03em; text-transform: uppercase; white-space: nowrap; }
+  .app .name { font-size: 0.8rem; font-weight: 560; line-height: 1.25; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .app .meta { font-size: 0.72rem; color: var(--muted); margin-top: -0.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .app .meta .money { font-weight: 600; }
+  .app .via { font-size: 0.68rem; color: var(--faint); margin-top: -0.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  /* icon faces: monochrome, with a faint street grid like a map */
+  .grid-bg::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: .12;
+    background: repeating-linear-gradient(0deg, currentColor 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 12px); }
+  .t0 { background: linear-gradient(150deg, #3a3a3a, #0a0a0a); color: #fff; }
+  .t1 { background: linear-gradient(150deg, #ffffff, #e8e8e8); color: #0a0a0a; }
+  .t2 { background: linear-gradient(150deg, #6b6b6b, #2b2b2b); color: #fff; }
+  .t3 { background: linear-gradient(150deg, #f4f4f4, #cfcfcf); color: #0a0a0a; }
+  .t4 { background: linear-gradient(150deg, #1f1f1f, #000); color: #fff; }
+  .t5 { background: linear-gradient(150deg, #d9d9d9, #9a9a9a); color: #0a0a0a; }
+  .route-ico path.road { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; }
+  .route-ico path.road-halo { fill: none; stroke: currentColor; stroke-width: 9; stroke-linecap: round; opacity: .15; }
+  .route-ico circle.o { fill: none; stroke: currentColor; stroke-width: 3.4; }
+  .route-ico circle.e { fill: currentColor; }
+  .glyph svg { width: 54%; height: 54%; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .add { background: rgba(255,255,255,.6); border: 2px dashed var(--line-2); box-shadow: none; color: var(--muted); }
+  .app:hover .add { border-color: var(--ink); color: var(--ink); box-shadow: none; }
+  .add svg { width: 40%; height: 40%; stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+  .cal { background: #fff; color: var(--ink); flex-direction: column; display: flex; overflow: hidden; }
+  .cal .mo { background: var(--ink); color: #fff; width: 100%; font: 700 0.66rem/1 var(--font); letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 0 5px; }
+  .cal .dy { font: 300 2.2rem/1 var(--font); letter-spacing: -0.04em; flex: 1; display: grid; place-items: center; }
+  @media (max-width: 640px) { .cal .dy { font-size: 1.8rem; } }
+  .pulse { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(10,10,10,.35); } 50% { box-shadow: 0 0 0 8px rgba(10,10,10,0); } }
+  .empty-hint { color: var(--muted); font-size: 0.88rem; margin: -0.3rem 0 0.9rem; }
+  .nomatch { display: none; color: var(--muted); padding: 2rem 0; text-align: center; }
+
+  /* recent list */
+  .mini { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
+  .mini:last-child { border-bottom: 0; }
+  .mini .w { flex: 1 1 0; width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .d { color: var(--muted); width: 3.4rem; flex: none; font-size: 0.8rem; }
+
+  /* sheet: the quick-log panel a tile opens */
+  dialog.sheet { border: 0; padding: 0; border-radius: 22px; width: min(440px, calc(100vw - 1.5rem)); box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+  dialog.sheet::backdrop { background: rgba(10,10,10,.35); backdrop-filter: blur(6px); }
+  dialog.sheet[open] { animation: rise .22s cubic-bezier(.2,.8,.3,1); }
+  @keyframes rise { from { transform: translateY(14px) scale(.98); opacity: 0; } }
+  @media (max-width: 640px) { dialog.sheet { margin: auto auto 0; border-radius: 22px 22px 0 0; width: 100vw; max-width: 100vw; } }
+  .sheet .top { display: flex; gap: 0.9rem; align-items: center; padding: 1.2rem 1.25rem 0.4rem; }
+  .sheet .top .ico { width: 54px; height: 54px; }
+  .sheet .top .t { font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em; line-height: 1.25; }
+  .sheet .top .s { color: var(--muted); font-size: 0.82rem; }
+  .sheet .x { margin-left: auto; align-self: flex-start; background: #f1f1f1; border: 0; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 1rem; color: var(--muted); flex: none; }
+  .sheet .body { padding: 0.6rem 1.25rem 1.25rem; }
+  .sheet .worth { background: var(--ink); color: #fff; border-radius: 14px; padding: 0.85rem 1rem; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; }
+  .sheet .worth b { font-size: 1.7rem; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+  .sheet .worth span { color: #a3a3a3; font-size: 0.8rem; text-align: right; }
+  .sheet .foot { display: flex; gap: 0.5rem; margin-top: 1.1rem; }
+  .sheet .foot .btn { flex: 1; }
 </style>
 {% endblock %}
 {% block content %}
-<div class="page-head">
-  <div><p class="eyebrow">{{ year }} so far</p><h1>{{ business_name }}</h1></div>
-  <div class="actions">
-    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log a trip</a>
-    <a class="btn ghost" href="{{ url_for('new_trip') }}">Log by odometer</a>
-  </div>
+<div class="home-head">
+  <div><p class="eyebrow">{{ greeting }}{% if first_name %}, {{ first_name }}{% endif %}</p><h1>{{ business_name }}</h1></div>
+  <label class="finder"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="finder" type="search" placeholder="Search routes, vehicles, tools" autocomplete="off" aria-label="Search the gallery"><kbd>/</kbd></label>
 </div>
 
-<div class="hero">
-  <div class="bank">
-    <div class="l">Money back this year</div>
-    <div class="n">{{ money_back|money }}</div>
-    <div class="s">{{ "{:,}".format(totals.business) }} business miles at the IRS standard rate{% if rate %} ({{ (rate * 100)|round(1) }}¢/mile now){% endif %}, plus tolls and parking. It's what you can deduct or reimburse tax-free; your actual tax saving depends on your bracket.</div>
-    <div class="row">
-      <div><b>{{ month_value|money }}</b><span>this month · {{ month_trips }} trips</span></div>
-      <div><b>{{ totals.trips }}</b><span>trips logged</span></div>
-      <div><b>{{ vehicles|length }}</b><span>vehicles</span></div>
-    </div>
-    <a class="btn" href="{{ url_for('reports') }}"><svg class="i"><use href="#i-file"/></svg>IRS report</a>
-  </div>
-  <div class="side-stats">
-    <div class="card stat"><div class="l">Business miles</div><div class="n">{{ "{:,}".format(totals.business) }}</div></div>
-    <div class="card stat"><div class="l">Commuting</div><div class="n">{{ "{:,}".format(totals.commuting) }}</div><div class="s">not deductible</div></div>
-    <div class="card stat"><div class="l">Scheduled</div><div class="n">{{ upcoming|length }}</div><div class="s">upcoming trips</div></div>
-    <div class="card stat"><div class="l">IRS rate</div><div class="n">{{ (rate * 100)|round(1) if rate else "—" }}<span class="small muted">¢</span></div><div class="s">per business mile</div></div>
-  </div>
+<div class="strip">
+  <div><div class="big money" style="color:#fff">{{ money_back|money }}</div><div class="l">money back in {{ year }}</div></div>
+  <div class="kv"><b>{{ month_value|money }}</b><span>this month · {{ month_trips }} trips</span></div>
+  <div class="kv"><b>{{ "{:,}".format(totals.business) }}</b><span>business miles</span></div>
+  <div class="kv"><b>{{ (rate * 100)|round(1) if rate else "—" }}¢</b><span>IRS rate per mile</span></div>
+  <div class="grow"></div>
+  <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>New trip</a>
 </div>
 
 {% if report.fleet_days %}
-  <div class="warn"><b>Fleet rule:</b> {{ report.fleet_days|length }} day(s) this year had business trips in 5+ vehicles. If 5 or more were on the road at the same time, the IRS doesn't allow the standard rate for any of them. <a href="{{ url_for('reports') }}">Details</a></div>
+  <div class="warn" style="margin-top:1rem"><b>Fleet rule:</b> {{ report.fleet_days|length }} day(s) this year had business trips in 5+ vehicles. If 5 or more were on the road at the same time, the IRS doesn't allow the standard rate for any of them. <a href="{{ url_for('reports') }}">Details</a></div>
 {% endif %}
 {% for h in report.hvut if h.status != "under" %}
-  <div class="warn"><b>Form 2290:</b> {{ h.vehicle.name }} has {{ "{:,}".format(h.miles) }} miles in the {{ h.start.strftime("%b %Y") }}–{{ h.end.strftime("%b %Y") }} period ({{ "over" if h.status == "over" else "close to" }} the {{ "{:,}".format(h.limit) }}-mile limit).</div>
+  <div class="warn" style="margin-top:1rem"><b>Form 2290:</b> {{ h.vehicle.name }} has {{ "{:,}".format(h.miles) }} miles in the {{ h.start.strftime("%b %Y") }}–{{ h.end.strftime("%b %Y") }} period ({{ "over" if h.status == "over" else "close to" }} the {{ "{:,}".format(h.limit) }}-mile limit).</div>
 {% endfor %}
 
+{% set months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] %}
+
 {% if upcoming %}
-<h2>Scheduled</h2>
-<div class="card flush">
-  {% for t in upcoming %}
-    <div class="trip-row">
-      <div class="when"><b>{{ t.trip_date[8:]|int }}</b><span>{{ ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][t.trip_date[5:7]|int - 1] }}</span></div>
-      <div class="what"><div class="t">{{ t.origin|short }} → {{ t.destination|short }}</div><div class="d">{{ t.vehicle_name }} · {{ t.route_miles|mi }} mi · {{ t.purpose }}</div></div>
-      <div class="amt"><b class="money">{{ t.value|money }}</b><span class="tiny muted">est. back</span></div>
-      <form method="post" action="{{ url_for('complete_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn small" type="submit" title="Log this trip now"><svg class="i"><use href="#i-check"/></svg>Log it</button></form>
-      <form method="post" action="{{ url_for('cancel_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn small ghost" type="submit" title="Cancel">✕</button></form>
-    </div>
-  {% endfor %}
-</div>
-{% endif %}
-
-<h2>Recent trips</h2>
-{% if recent %}
-<div class="card flush">
-  {% for t in recent %}
-    <div class="trip-row">
-      <div class="when"><b>{{ t.trip_date[8:]|int }}</b><span>{{ ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][t.trip_date[5:7]|int - 1] }}</span></div>
-      <div class="what"><div class="t">{{ t.origin|short }} → {{ t.destination|short }}</div>
-        <div class="d"><span class="pill {{ t.kind }}" style="height:18px;font-size:0.68rem">{{ t.kind }}</span> {{ t.vehicle_name }} · {{ t.miles|mi }} mi{% if t.purpose %} · {{ t.purpose }}{% endif %}</div></div>
-      <div class="amt"><b class="money">{{ t.value|money if t.value is not none else "—" }}</b></div>
-      {% if t.dest_lat is not none %}
-      <form method="post" action="{{ url_for('repeat_trip', trip_id=t.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="btn small ghost" type="submit" title="Log this route again today"><svg class="i"><use href="#i-repeat"/></svg><span class="hide-sm">Again</span></button></form>
-      {% endif %}
-    </div>
-  {% endfor %}
-</div>
-<p class="small"><a href="{{ url_for('trip_list') }}">See all trips →</a></p>
-{% else %}
-  <div class="card" style="text-align:center;padding:2rem">
-    <p style="margin:0 0 1rem" class="muted">No trips yet.</p>
-    <a class="btn" href="{{ url_for('plan') }}"><svg class="i"><use href="#i-plus"/></svg>Log your first trip</a>
+<section class="shelf">
+  <h2>Scheduled <span class="c">{{ upcoming|length }}</span></h2>
+  <div class="apps">
+    {% for t in upcoming %}
+      <button class="app" type="button" data-sched='{{ {"id": t.id, "title": t.destination|short, "sub": (t.origin|short) ~ " → " ~ (t.destination|short), "when": t.trip_date, "vehicle": t.vehicle_name, "miles": t.route_miles, "value": t.value, "purpose": t.purpose, "log": url_for("complete_trip", trip_id=t.id), "cancel": url_for("cancel_trip", trip_id=t.id)}|tojson }}'
+              data-search="{{ t.destination }} {{ t.origin }} {{ t.purpose }} scheduled">
+        <span class="ico cal"><span class="mo">{{ months[t.trip_date[5:7]|int - 1] }}</span><span class="dy">{{ t.trip_date[8:]|int }}</span></span>
+        <span class="name">{{ t.destination|short }}</span>
+        <span class="meta">{% if t.value %}<span class="money">{{ t.value|money }}</span>{% else %}{{ t.route_miles|mi }} mi{% endif %}</span>
+      </button>
+    {% endfor %}
   </div>
+</section>
 {% endif %}
 
-<h2>By vehicle</h2>
-<div class="grid">
-  {% for s in report.summaries %}
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;gap:0.5rem;align-items:baseline">
-        <b>{{ s.vehicle.name }}</b><b class="money">{{ s.standard_deduction|money }}</b>
-      </div>
-      <div class="small muted">{{ s.vehicle.model_year }} {{ s.vehicle.make }} {{ s.vehicle.model }}</div>
-      <div class="small" style="margin-top:0.6rem">{{ "{:,}".format(s.business) }} business mi · {{ s.business_pct }}% business use{% if not s.total_known %}*{% endif %}</div>
-      <div class="bar"><i style="width:{{ [s.business_pct, 100]|min }}%"></i></div>
-      {% if s.warnings %}<div class="tiny" style="color:var(--warn);margin-top:0.5rem">⚠ {{ s.warnings|length }} thing(s) to check for the IRS report</div>{% endif %}
-    </div>
-  {% else %}
-    <div class="card"><span class="muted">No vehicles yet.</span> <a href="{{ url_for('onboarding') }}">Register your fleet</a></div>
-  {% endfor %}
-</div>
-{% if report.summaries|selectattr("total_known", "false")|list %}
-  <p class="tiny faint">* Estimated until Jan 1 and Dec 31 odometer readings are entered on the Fleet page.</p>
+<section class="shelf">
+  <h2>Your routes {% if routes %}<span class="c">{{ routes|length }}</span>{% endif %}</h2>
+  {% if not routes %}<p class="empty-hint">Every trip you log on the map is saved here as a route. Next time, tap it to log the same drive in one go.</p>{% endif %}
+  <div class="apps">
+    <a class="app" href="{{ url_for('plan') }}" data-search="new trip log map add">
+      <span class="ico add {{ 'pulse' if vehicles and not routes }}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span class="name">New trip</span><span class="meta">on the map</span>
+    </a>
+    {% for r in routes %}
+      {% set i = r.icon %}
+      <button class="app" type="button" data-route='{{ r|tojson }}'
+              data-search="{{ r.destination }} {{ r.origin }} {{ r.purpose }} {{ r.vehicle_name }}">
+        <span class="ico grid-bg t{{ r.tone }}">
+          <svg class="route-ico" viewBox="0 0 64 64" aria-hidden="true">
+            <path class="road-halo" d="M{{ i.ox }} {{ i.oy }} Q{{ i.cx }} {{ i.cy }} {{ i.ex }} {{ i.ey }}"/>
+            <path class="road" d="M{{ i.ox }} {{ i.oy }} Q{{ i.cx }} {{ i.cy }} {{ i.ex }} {{ i.ey }}"/>
+            <circle class="o" cx="{{ i.ox }}" cy="{{ i.oy }}" r="5"/>
+            <circle class="e" cx="{{ i.ex }}" cy="{{ i.ey }}" r="6.5"/>
+          </svg>
+          {% if r.count > 1 %}<span class="badge" title="Driven {{ r.count }} times">{{ r.count }}</span>{% endif %}
+          {% if r.today %}<span class="flag">Today</span>{% endif %}
+        </span>
+        <span class="name">{{ r.destination|short }}{% if r.round_trip %} ⇄{% endif %}</span>
+        <span class="meta">{% if r.value %}<span class="money">{{ r.value|money }}</span> · {% endif %}{{ (r.miles * (2 if r.round_trip else 1))|mi }} mi</span>
+        {% if r.from_label %}<span class="via">from {{ r.from_label }}</span>{% endif %}
+      </button>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="shelf">
+  <h2>Vehicles {% if vehicles %}<span class="c">{{ vehicles|length }}</span>{% endif %}</h2>
+  {% if not vehicles %}<p class="empty-hint">Add a vehicle by VIN (we fill in the details), or just give it a name when you log your first trip.</p>{% endif %}
+  <div class="apps">
+    {% for s in report.summaries %}
+      {% set v = s.vehicle %}
+      <a class="app" href="{{ url_for('trip_list', vehicle_id=v.id) }}" data-search="{{ v.name }} {{ v.make }} {{ v.model }} {{ v.plate }} {{ v.kind }} vehicle fleet">
+        <span class="ico glyph {{ 't4' if v.kind == 'heavy truck' else 't1' if loop.index is odd else 't0' }}">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {% if v.kind == "car" %}<path d="M3 16v-3l2-5h14l2 5v3H3z"/><path d="M5 13h14"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>
+            {% elif v.kind == "heavy truck" %}<path d="M1.5 6h12v10h-12zM13.5 9h4.5l4.5 4.5V16h-9z"/><circle cx="5" cy="17.5" r="1.8"/><circle cx="9" cy="17.5" r="1.8"/><circle cx="18" cy="17.5" r="1.8"/>
+            {% elif v.kind == "light truck" %}<path d="M2 11h10V7h5l4 4v5H2z"/><path d="M12 11h9"/><circle cx="6.5" cy="16.5" r="1.8"/><circle cx="17" cy="16.5" r="1.8"/>
+            {% else %}<path d="M2 7h13l5 4v5H2z"/><path d="M15 7v4h5"/><circle cx="6.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>{% endif %}
+          </svg>
+          {% if s.warnings %}<span class="badge" title="{{ s.warnings|length }} thing(s) to check" style="background:var(--warn-bg);color:var(--warn)">!</span>{% endif %}
+        </span>
+        <span class="name">{{ v.name }}</span>
+        <span class="meta">{% if s.standard_deduction %}<span class="money">{{ s.standard_deduction|money }}</span> · {% endif %}{{ "{:,}".format(s.business) }} mi</span>
+      </a>
+    {% endfor %}
+    <a class="app" href="{{ url_for('onboarding') }}" data-search="add vehicle vin fleet truck van car">
+      <span class="ico add {{ 'pulse' if not vehicles }}"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+      <span class="name">Add vehicle</span><span class="meta">by VIN</span>
+    </a>
+  </div>
+</section>
+
+<section class="shelf">
+  <h2>Reports &amp; tools</h2>
+  <div class="apps">
+    {% set tools = [
+      ("IRS report " ~ year, "Schedule C · 4562", url_for("reports"), "file", "t0", "irs report tax schedule c 4562 form 2290"),
+      ("AI report", "ready to mail", url_for("reports") ~ "#ai", "spark", "t4", "ai report generate letter mail irs anthropic groq"),
+      ("Printable log", year|string, url_for("log_print", year=year), "print", "t1", "print log pdf records"),
+      ("Export CSV", "spreadsheet", url_for("log_csv", year=year), "down", "t3", "csv export spreadsheet excel download"),
+      ("All trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
+      ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
+      ("Fleet", "years & odometers", url_for("vehicle_list"), "truck", "t1", "fleet vehicles odometer"),
+      ("Settings", "business · AI key", url_for("settings"), "gear", "t3", "settings account password business ai key"),
+    ] %}
+    {% for name, meta, href, icon, tone, words in tools %}
+      <a class="app" href="{{ href }}" data-search="{{ name }} {{ words }}">
+        <span class="ico glyph {{ tone }}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ icon }}"/></svg></span>
+        <span class="name">{{ name }}</span><span class="meta">{{ meta }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+<p class="nomatch" id="nomatch">Nothing matches. <a href="{{ url_for('plan') }}">Log a new trip</a> instead?</p>
+
+{% if recent %}
+<section class="shelf" id="recent">
+  <h2>Recent</h2>
+  <div class="card flush">
+    {% for t in recent %}
+      <div class="mini"><span class="d">{{ months[t.trip_date[5:7]|int - 1] }} {{ t.trip_date[8:]|int }}</span>
+        <span class="w">{{ t.origin|short }} → {{ t.destination|short }} <span class="muted">· {{ t.vehicle_name }}</span></span>
+        <b class="money">{{ t.value|money if t.value is not none else "" }}</b></div>
+    {% endfor %}
+  </div>
+</section>
 {% endif %}
+
+<!-- Quick-log sheet for a saved route -->
+<dialog class="sheet" id="sheet" aria-labelledby="sh_title">
+  <form method="post" action="{{ url_for('plan') }}" id="sheetform">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for f in ["origin", "origin_lat", "origin_lng", "destination", "dest_lat", "dest_lng"] %}<input type="hidden" name="{{ f }}" id="sh_{{ f }}">{% endfor %}
+    <input type="hidden" name="round_trip" id="sh_rt" value="1" disabled>
+    <div class="top">
+      <span class="ico grid-bg" id="sh_ico"></span>
+      <div style="min-width:0"><div class="t" id="sh_title"></div><div class="s" id="sh_sub"></div></div>
+      <button class="x" type="button" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="body">
+      <div class="worth"><b id="sh_value">—</b><span id="sh_note"></span></div>
+      <div class="row2" style="margin-top:0.9rem">
+        <div><label class="lbl" for="sh_vehicle" style="margin-top:0">Vehicle</label>
+          <select id="sh_vehicle" name="vehicle_id">{% for v in vehicles %}<option value="{{ v.id }}" data-kind="{{ v.kind }}">{{ v.name }}</option>{% endfor %}</select></div>
+        <div><label class="lbl" for="sh_date" style="margin-top:0">Date</label><input id="sh_date" name="trip_date" type="date" value="{{ today }}"></div>
+      </div>
+      <label class="lbl">Trip type</label>
+      <div class="seg">
+        {% for k, l in [("business", "Business"), ("commuting", "Commuting"), ("personal", "Personal")] %}
+          <label><input type="radio" name="kind" value="{{ k }}"><span>{{ l }}</span></label>
+        {% endfor %}
+      </div>
+      <label class="lbl" for="sh_purpose">Business purpose</label>
+      <input id="sh_purpose" name="purpose" type="text" autocomplete="off" placeholder="e.g. Deliver order to Acme">
+      <div class="foot">
+        <a class="btn ghost" id="sh_map" href="#">Edit on map</a>
+        <button class="btn" type="submit" name="action" value="log" id="sh_go"><svg class="i"><use href="#i-check"/></svg><span>Log trip</span></button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Sheet for a scheduled trip -->
+<dialog class="sheet" id="sched" aria-labelledby="sc_title">
+  <div class="top">
+    <span class="ico cal"><span class="mo" id="sc_mo"></span><span class="dy" id="sc_dy" style="font-size:1.5rem"></span></span>
+    <div style="min-width:0"><div class="t" id="sc_title"></div><div class="s" id="sc_sub"></div></div>
+    <button class="x" type="button" data-close aria-label="Close">✕</button>
+  </div>
+  <div class="body">
+    <div class="worth"><b id="sc_value">—</b><span id="sc_note"></span></div>
+    <div class="foot">
+      <form method="post" id="sc_cancel" style="flex:1;display:flex"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost block" type="submit">Cancel trip</button></form>
+      <form method="post" id="sc_log" style="flex:1;display:flex"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn block" type="submit"><svg class="i"><use href="#i-check"/></svg>Log it now</button></form>
+    </div>
+  </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const $ = id => document.getElementById(id);
+  const RATE = {{ rate|tojson }}, TODAY = {{ today|tojson }};
+  const STANDARD = ["car", "van", "light truck"];
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const money = x => "$" + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  // ----- search the gallery (filters every shelf live) -----
+  const finder = $("finder");
+  function filter() {
+    const q = finder.value.trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll(".shelf").forEach(shelf => {
+      let n = 0;
+      shelf.querySelectorAll(".app").forEach(a => {
+        const hit = !q || (a.dataset.search || a.textContent).toLowerCase().includes(q);
+        a.style.display = hit ? "" : "none"; n += hit;
+      });
+      shelf.style.display = n || !shelf.querySelector(".app") && !q ? "" : "none";
+      shown += n;
+    });
+    $("nomatch").style.display = q && !shown ? "block" : "none";
+  }
+  finder.addEventListener("input", filter);
+  finder.addEventListener("keydown", e => {
+    if (e.key === "Enter") { const first = [...document.querySelectorAll(".app")].find(a => a.style.display !== "none" && a.offsetParent); if (first) { e.preventDefault(); first.click(); } }
+    if (e.key === "Escape") { finder.value = ""; filter(); finder.blur(); }
+  });
+  document.addEventListener("keydown", e => {
+    if ((e.key === "/" || (e.key === "k" && (e.metaKey || e.ctrlKey))) && !e.target.closest("input, textarea, select, dialog")) { e.preventDefault(); finder.focus(); }
+  });
+
+  // ----- route sheet -----
+  const sheet = $("sheet");
+  let cur = null;
+  function estimate() {
+    if (!cur) return;
+    const miles = Math.round(cur.miles * (cur.round_trip ? 2 : 1) * 10) / 10;
+    const kind = document.querySelector("#sheetform input[name=kind]:checked").value;
+    const vkind = $("sh_vehicle").selectedOptions[0]?.dataset.kind;
+    const future = $("sh_date").value > TODAY;
+    let v = "—", note = `${miles} mi${cur.round_trip ? " round trip" : ""}`;
+    if (kind !== "business") note += " · only business miles count";
+    else if (!STANDARD.includes(vkind)) note += " · heavy trucks deduct actual costs";
+    else if (RATE) { v = money(miles * RATE); note += ` × ${(RATE * 100).toFixed(1)}¢`; }
+    $("sh_value").textContent = v; $("sh_note").textContent = note;
+    $("sh_go").value = future ? "schedule" : "log";
+    $("sh_go").querySelector("span").textContent = future ? "Schedule" : "Log trip";
+    $("sh_purpose").required = kind === "business";
+  }
+  document.querySelectorAll("[data-route]").forEach(b => b.addEventListener("click", () => {
+    cur = JSON.parse(b.dataset.route);
+    for (const [f, k] of [["origin", "origin"], ["origin_lat", "origin_lat"], ["origin_lng", "origin_lng"], ["destination", "destination"], ["dest_lat", "dest_lat"], ["dest_lng", "dest_lng"]]) $("sh_" + f).value = cur[k];
+    $("sh_rt").disabled = !cur.round_trip;
+    const ico = b.querySelector(".ico");
+    $("sh_ico").className = ico.className; $("sh_ico").innerHTML = ico.querySelector("svg").outerHTML;
+    $("sh_title").textContent = cur.destination.split(",")[0] + (cur.round_trip ? " ⇄" : "");
+    $("sh_sub").textContent = "from " + cur.origin.split(",")[0] + ` · driven ${cur.count}×` + (cur.usual ? ` · usually ${cur.usual}` : "");
+    $("sh_vehicle").value = cur.vehicle_id; $("sh_date").value = TODAY; $("sh_purpose").value = cur.purpose || "";
+    document.querySelector(`#sheetform input[name=kind][value="${cur.kind}"]`).checked = true;
+    $("sh_map").href = "{{ url_for('plan') }}?trip=" + cur.trip_id;
+    estimate(); sheet.showModal();
+    setTimeout(() => $("sh_go").focus(), 50);
+  }));
+  ["sh_vehicle", "sh_date"].forEach(id => $(id).addEventListener("change", estimate));
+  document.querySelectorAll("#sheetform input[name=kind]").forEach(r => r.addEventListener("change", estimate));
+  $("sheetform").addEventListener("submit", e => {
+    if (e.submitter) { e.submitter.disabled = true;
+      const h = document.createElement("input"); h.type = "hidden"; h.name = "action"; h.value = e.submitter.value; e.target.append(h);
+      e.submitter.querySelector("span").textContent = e.submitter.value === "schedule" ? "Scheduling…" : "Logging…"; }
+  });
+
+  // ----- scheduled-trip sheet -----
+  const sched = $("sched");
+  document.querySelectorAll("[data-sched]").forEach(b => b.addEventListener("click", () => {
+    const t = JSON.parse(b.dataset.sched);
+    $("sc_mo").textContent = MONTHS[+t.when.slice(5, 7) - 1]; $("sc_dy").textContent = +t.when.slice(8);
+    $("sc_title").textContent = t.title; $("sc_sub").textContent = t.sub + " · " + t.vehicle;
+    $("sc_value").textContent = t.value ? money(t.value) : "—";
+    $("sc_note").textContent = `${t.miles} mi` + (t.purpose ? ` · ${t.purpose}` : "");
+    $("sc_log").action = t.log; $("sc_cancel").action = t.cancel;
+    sched.showModal();
+  }));
+
+  // close on ✕, on the backdrop, or Escape (built in)
+  document.querySelectorAll("dialog.sheet").forEach(d => {
+    d.querySelector("[data-close]").addEventListener("click", () => d.close());
+    d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  });
+</script>
 {% endblock %}
