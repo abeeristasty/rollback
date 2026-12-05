@@ -49,7 +49,7 @@ def _get(service: str, url: str):
             with urllib.request.urlopen(req, timeout=6 if service == "photon" else 15) as resp:
                 data = json.loads(resp.read().decode())
         except Exception as e:
-            raise MapError(f"The map service didn't answer ({e.__class__.__name__}). Try again in a moment.") from e
+            raise MapError("The map didn't answer. Try again in a moment.") from e
         finally:
             _last[service] = time.time()
     if len(_cache) > 2000:

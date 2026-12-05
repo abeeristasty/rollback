@@ -194,13 +194,13 @@
   <div class="apps">
     {% set tools = [
       ("IRS report " ~ year, "Schedule C · 4562", url_for("reports"), "file", "t0", "irs report tax schedule c 4562 form 2290"),
-      ("AI report", "ready to mail", url_for("reports") ~ "#ai", "spark", "t4", "ai report generate letter mail irs anthropic groq"),
+      ("AI report", "ready to mail", url_for("reports") ~ "#ai", "spark", "t4", "ai report generate letter mail irs"),
       ("Printable log", year|string, url_for("log_print", year=year), "print", "t1", "print log pdf records"),
       ("Export CSV", "spreadsheet", url_for("log_csv", year=year), "down", "t3", "csv export spreadsheet excel download"),
       ("All trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
       ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
       ("Fleet", "years & odometers", url_for("vehicle_list"), "truck", "t1", "fleet vehicles odometer"),
-      ("Settings", "business · AI key", url_for("settings"), "gear", "t3", "settings account password business ai key"),
+      ("Settings", "business · password", url_for("settings"), "gear", "t3", "settings account password business"),
     ] %}
     {% for name, meta, href, icon, tone, words in tools %}
       <a class="app" href="{{ href }}" data-search="{{ name }} {{ words }}">

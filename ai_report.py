@@ -6,14 +6,14 @@ printable package puts code-generated tables next to the text, and check_numbers
 any figure in the text that isn't in the fact sheet.
 """
 
-import base64
-import hashlib
 import json
+import logging
 import os
 import re
 
-from cryptography.fernet import Fernet, InvalidToken
 from opentelemetry import trace
+
+log = logging.getLogger(__name__)
 
 tracer = trace.get_tracer(__name__)
 
@@ -73,29 +73,7 @@ Write these fields:
   record, with a line for the signature and date as bracketed blanks."""
 
 
-# ---------- API key storage (encrypted at rest with the app's SECRET_KEY) ----------
-
-def _fernet(secret_key: str) -> Fernet:
-    digest = hashlib.sha256(("rollback-ai-key:" + secret_key).encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
-
-
-def encrypt_key(api_key: str, secret_key: str) -> str:
-    return _fernet(secret_key).encrypt(api_key.strip().encode()).decode()
-
-
-def decrypt_key(token: str, secret_key: str) -> str | None:
-    if not token:
-        return None
-    try:
-        return _fernet(secret_key).decrypt(token.encode()).decode()
-    except InvalidToken:
-        return None  # SECRET_KEY changed: the user has to enter the key again
-
-
-def key_hint(api_key: str | None) -> str:
-    return f"…{api_key[-4:]}" if api_key and len(api_key) > 8 else ""
-
+# ---------- API key: only from the server's private environment variables ----------
 
 def server_key(provider: str) -> str | None:
     return os.environ.get("ANTHROPIC_API_KEY" if provider == "anthropic" else "GROQ_API_KEY") or None
@@ -196,7 +174,7 @@ def generate(provider: str, api_key: str, facts: dict) -> tuple[dict, str]:
             return _anthropic(api_key, facts), ANTHROPIC_MODEL
         if provider == "groq":
             return _groq(api_key, facts), GROQ_MODEL
-        raise ReportError("Pick Anthropic or Groq in Settings.")
+        raise ReportError("AI reports aren't available right now. Try again later.")
 
 
 def _anthropic(api_key: str, facts: dict) -> dict:
@@ -216,15 +194,20 @@ def _anthropic(api_key: str, facts: dict) -> dict:
         ) as stream:
             msg = stream.get_final_message()
     except anthropic.AuthenticationError:
-        raise ReportError("Anthropic rejected the API key. Check it in Settings.")
+        log.error("Anthropic rejected the server's API key (check ANTHROPIC_API_KEY)")
+        raise ReportError("AI reports aren't available right now. Try again later.")
     except anthropic.PermissionDeniedError:
-        raise ReportError("This Anthropic key can't use that model. Check your Anthropic account.")
+        log.error("The Anthropic key can't use %s", ANTHROPIC_MODEL)
+        raise ReportError("AI reports aren't available right now. Try again later.")
     except anthropic.RateLimitError:
-        raise ReportError("Anthropic's rate limit was hit. Wait a minute and try again.")
+        log.warning("Anthropic rate limit hit")
+        raise ReportError("The AI is busy right now. Wait a minute and try again.")
     except anthropic.APIStatusError as e:
-        raise ReportError(f"Anthropic returned an error ({e.status_code}). Try again shortly.")
-    except anthropic.APIConnectionError:
-        raise ReportError("Couldn't reach Anthropic. Check the server's internet connection.")
+        log.warning("Anthropic returned %s: %s", e.status_code, e)
+        raise ReportError("Couldn't write the report just now. Try again shortly.")
+    except anthropic.APIConnectionError as e:
+        log.warning("Couldn't reach Anthropic: %s", e)
+        raise ReportError("Couldn't write the report just now. Try again shortly.")
     if msg.stop_reason == "refusal":
         raise ReportError("The AI declined to write this report.")
     if msg.stop_reason == "max_tokens":
@@ -246,13 +229,17 @@ def _groq(api_key: str, facts: dict) -> dict:
             max_completion_tokens=8000,
         )
     except groq.AuthenticationError:
-        raise ReportError("Groq rejected the API key. Check it in Settings.")
+        log.error("Groq rejected the server's API key (check GROQ_API_KEY)")
+        raise ReportError("AI reports aren't available right now. Try again later.")
     except groq.RateLimitError:
-        raise ReportError("Groq's rate limit was hit (the free tier is small). Wait a minute and try again.")
+        log.warning("Groq rate limit hit")
+        raise ReportError("The AI is busy right now. Wait a minute and try again.")
     except groq.APIStatusError as e:
-        raise ReportError(f"Groq returned an error ({e.status_code}). Try again shortly.")
-    except groq.APIConnectionError:
-        raise ReportError("Couldn't reach Groq. Check the server's internet connection.")
+        log.warning("Groq returned %s: %s", e.status_code, e)
+        raise ReportError("Couldn't write the report just now. Try again shortly.")
+    except groq.APIConnectionError as e:
+        log.warning("Couldn't reach Groq: %s", e)
+        raise ReportError("Couldn't write the report just now. Try again shortly.")
     choice = resp.choices[0]
     if choice.finish_reason == "length":
         raise ReportError("The AI's reply was cut off. Try again.")

@@ -4,7 +4,7 @@
 <div style="max-width:760px">
   <div class="page-head" style="margin-bottom:1.2rem"><div><p class="eyebrow">Welcome · set up</p>
   <h1>Register your fleet</h1>
-  <p class="sub">Add each vehicle by its VIN. We look it up with the U.S. government's free VIN decoder (NHTSA) to fill in
+  <p class="sub">Add each vehicle by its VIN. We look it up to fill in
     the make, model, year and weight class. You'll find the VIN on the driver's side of the dashboard, through the windshield,
     or on the registration card.</p></div></div>
 
@@ -58,7 +58,7 @@
       const r = await fetch("/api/vin/" + encodeURIComponent(v));
       const d = await r.json();
       if (d.error) { out.innerHTML = ""; out.append("⚠ " + d.error); return; }
-      if (!d.make) { out.textContent = "NHTSA didn't recognise this VIN. Check it, or add it anyway."; return; }
+      if (!d.make) { out.textContent = "We couldn't find this VIN. Check it, or add it anyway."; return; }
       let text = `✓ ${d.model_year} ${d.make} ${d.model} · ${d.body_class}` + (d.gvwr ? ` · ${d.gvwr}` : "");
       if (!d.check_digit_ok) text += "  ⚠ check digit doesn't match: double-check the VIN";
       if (d.already) text += "  (already in your fleet)";

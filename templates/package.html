@@ -29,7 +29,7 @@
 </head>
 <body>
   <div class="bar sans">
-    <span>{{ year }} mileage package · written by {{ provider_name }} ({{ ai.model }}) on {{ ai.created_at[:10] }} · numbers by {{ app_name }}</span>
+    <span>{{ year }} mileage package · prepared {{ ai.created_at[:10] }} by {{ app_name }}</span>
     <button onclick="window.print()">Print / Save as PDF</button>
   </div>
   {% set c = ai.content %}

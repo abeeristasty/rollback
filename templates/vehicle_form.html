@@ -55,7 +55,7 @@
     try {
       const d = await (await fetch("/api/vin/" + encodeURIComponent(v))).json();
       if (d.error) { out.textContent = "⚠ " + d.error; return; }
-      if (!d.make) { out.textContent = "NHTSA didn't recognise this VIN."; return; }
+      if (!d.make) { out.textContent = "We couldn't find this VIN."; return; }
       for (const k of ["make", "model", "model_year", "body_class", "gvwr"]) document.getElementById(k).value = d[k] || "";
       if (d.kind) document.getElementById("kind").value = d.kind;
       const name = document.getElementById("name"); if (!name.value) name.value = `${d.model_year} ${d.make} ${d.model}`;

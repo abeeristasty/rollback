@@ -424,9 +424,9 @@ def add_by_vin():
         db.save_vehicle_year(vid, date.today().year, odo, None)
     msg = f"Added {name}"
     if not d:
-        msg += " (the VIN decoder didn't answer; add make and model later)"
+        msg += " (we couldn't look up the details right now; add make and model later)"
     elif not d.get("found"):
-        msg += " (NHTSA didn't recognise this VIN; check it)"
+        msg += " (we couldn't find this VIN; check it)"
     elif not vinlib.check_digit_ok(v):
         msg += " (its check digit doesn't match: double-check the VIN)"
     flash(msg + ".")
@@ -975,40 +975,33 @@ def save_odometer(vehicle_id):
 
 # ---------- reports ----------
 
-def _ai_key(o) -> tuple[str | None, str | None, str]:
-    """(provider, key, where): the business's own key first, else the server's."""
-    if o["is_demo"]:  # the shared demo only uses a key the server owner set
-        o = dict(o, ai_provider="", ai_key_enc="")
-    provider = o["ai_provider"] or ("anthropic" if ai_report.server_key("anthropic") else
-                                    "groq" if ai_report.server_key("groq") else None)
-    if not provider:
-        return None, None, ""
-    own = ai_report.decrypt_key(o["ai_key_enc"], secret) if o["ai_key_enc"] and o["ai_provider"] == provider else None
-    if own:
-        return provider, own, "your key"
-    srv = ai_report.server_key(provider)
-    return (provider, srv, "the server's key") if srv else (provider, None, "")
+def _ai_key() -> tuple[str | None, str | None]:
+    """(provider, key) from the server's private environment variables: ANTHROPIC_API_KEY first,
+    else GROQ_API_KEY. Businesses don't add keys of their own."""
+    for provider in ai_report.PROVIDERS:
+        key = ai_report.server_key(provider)
+        if key:
+            return provider, key
+    return None, None
 
 
 @app.get("/reports")
 @auth.login_required
 def reports():
     year = _year_arg()
-    o = db.org(org_id())
-    provider, key, where = _ai_key(o)
+    _, key = _ai_key()
     return render_template("reports.html", year=year, report=irs.year_report(org_id(), year),
-                           rates=irs.rate_periods(year), ai=db.latest_ai_report(org_id(), year),
-                           ai_provider=ai_report.PROVIDERS.get(provider), ai_ready=bool(key), ai_where=where)
+                           rates=irs.rate_periods(year), ai=db.latest_ai_report(org_id(), year), ai_ready=bool(key))
 
 
 @app.post("/reports/<int:year>/ai")
 @auth.login_required
 def generate_ai_report(year):
     o = db.org(org_id())
-    provider, key, _ = _ai_key(o)
+    provider, key = _ai_key()
     if not key:
-        flash("Add an Anthropic or Groq API key in Settings first.")
-        return redirect(url_for("settings"))
+        flash("AI reports aren't available right now. Try again later.")
+        return redirect(url_for("reports", year=year))
     report = irs.year_report(org_id(), year)
     if not report["trip_count"]:
         flash(f"There are no logged trips in {year} to report on.")
@@ -1037,8 +1030,7 @@ def report_package(year):
     for t in rows:
         by_vehicle.setdefault(t["vehicle_id"], []).append(t)
     return render_template("package.html", year=year, ai=ai, report=report, rates=irs.rate_periods(year),
-                           by_vehicle=by_vehicle, org=db.org(org_id()), printed=date.today().isoformat(),
-                           provider_name=ai_report.PROVIDERS.get(ai["provider"], ai["provider"]))
+                           by_vehicle=by_vehicle, org=db.org(org_id()), printed=date.today().isoformat())
 
 
 def _log_rows(year: int, vehicle_id: int | None):
@@ -1088,8 +1080,8 @@ def log_print(year):
 def settings():
     o = db.org(org_id())
     if request.method == "POST" and o["is_demo"]:
-        # Everyone who clicks "demo" shares this account: never store anyone's API key or edits here.
-        flash("Settings can't be changed in the shared demo. Create your own account to add your key.")
+        # Everyone who clicks "demo" shares this account: never store anyone's edits here.
+        flash("Settings can't be changed in the shared demo. Create your own account to save your details.")
         return redirect(url_for("settings"))
     if request.method == "POST":
         section = request.form.get("section")
@@ -1103,25 +1095,6 @@ def settings():
                               owner_name=request.form.get("owner_name", "").strip()[:120],
                               address=request.form.get("address", "").strip()[:400])
                 flash("Business details saved.")
-        elif section == "ai":
-            provider = request.form.get("ai_provider", "")
-            if provider not in ai_report.PROVIDERS:
-                flash("Pick Anthropic or Groq.")
-            else:
-                key = request.form.get("api_key", "").strip()
-                fields = {"ai_provider": provider}
-                if key:
-                    if len(key) < 20 or " " in key:
-                        flash("That doesn't look like an API key.")
-                        return redirect(url_for("settings") + "#ai")
-                    fields["ai_key_enc"] = ai_report.encrypt_key(key, secret)
-                elif provider != o["ai_provider"]:
-                    fields["ai_key_enc"] = ""   # a key for the old provider won't work with the new one
-                db.update_org(org_id(), **fields)
-                flash(f"Saved: reports will be written with {ai_report.PROVIDERS[provider]}.")
-        elif section == "ai_remove":
-            db.update_org(org_id(), ai_key_enc="")
-            flash("API key removed.")
         elif section == "password":
             user = auth.verify(auth.current_user(), request.form.get("current", ""))
             new = request.form.get("new", "")
@@ -1135,10 +1108,7 @@ def settings():
                 db.set_password(user["id"], auth.hash_password(new))
                 flash("Password changed.")
         return redirect(url_for("settings"))
-    own_key = ai_report.decrypt_key(o["ai_key_enc"], secret)
-    return render_template("settings.html", org=o, providers=ai_report.PROVIDERS, key_hint=ai_report.key_hint(own_key),
-                           key_unreadable=bool(o["ai_key_enc"] and not own_key),
-                           server_keys={p: bool(ai_report.server_key(p)) for p in ai_report.PROVIDERS})
+    return render_template("settings.html", org=o)
 
 
 @app.get("/healthz")

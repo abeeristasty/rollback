@@ -26,8 +26,8 @@ business mile, and print an AI-written, IRS-ready mileage package at tax time.
 6. **IRS reports.** Per vehicle, the exact lines: Schedule C Part IV (43–47b) and line 9, or
    Form 4562 Part V (30–36). Flags the 5-vehicle fleet rule and the Form 2290 mileage limit.
    CSV and printable log.
-7. **AI-written report** (Anthropic Claude or Groq, with your own key in Settings, stored
-   encrypted): a print-ready package with a cover letter to the IRS, a summary of how the records
+7. **AI-written report** (Anthropic Claude or Groq, using the key set in the server's private
+   environment variables; users never see or enter a key): a print-ready package with a cover letter to the IRS, a summary of how the records
    were kept, per-vehicle notes, the form-line worksheet and the full log. Rollback computes every
    number; the AI only writes the wording, receives only yearly totals (no trips, addresses or
    emails), and any figure in its text that doesn't match is flagged before you print.
@@ -45,7 +45,7 @@ their notice). Rollback prepares records and numbers; it doesn't file anything a
    - `SECRET_KEY` = a long random string (`python3 -c "import secrets; print(secrets.token_hex(32))"`).
      Keep it fixed: it signs logins and encrypts stored AI keys.
    - Optional: `DEMO_MODE=1` (demo button for judges), `ANTHROPIC_API_KEY` / `GROQ_API_KEY`
-     (server-wide AI key, also used by the demo).
+     (the AI key for reports; `ANTHROPIC_API_KEY` is used when both are set).
    - Optional, email verification: `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`, e.g.
      `Rollback <verify@yourdomain.com>`. Railway's Free/Hobby plans block SMTP, so Rollback uses the
      service's HTTPS API. The sender must be one the service lets you use (a verified domain or
@@ -67,7 +67,7 @@ python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
 `flask --app app seed-dev` creates **dev@rollback.test** ("Demo Logistics"): five vehicles with
 valid sample VINs, a year of New Jersey trips, two scheduled trips; the password goes to
 `data/dev-login.txt`. Locally, the login page's **Explore the demo fleet** button opens it.
-The shared demo can't store API keys or change settings.
+The shared demo can't change settings.
 
 ## Free services used
 
