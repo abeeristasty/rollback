@@ -112,7 +112,7 @@ def short_place(s):
 
 @app.before_request
 def csrf_protect():
-    if request.method == "POST":
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
         auth.check_csrf()
 
 
@@ -197,7 +197,7 @@ def _email_ok(email: str) -> bool:
 def signup():
     if not ALLOW_SIGNUP:
         abort(404)
-    if request.method == "GET":
+    if request.method != "POST":
         # Always show the form, even from inside the demo; signing up logs that session out.
         return render_template("signup.html", form={}, errors=[], signed_in_as=auth.current_user())
     f = request.form
@@ -228,7 +228,7 @@ def login():
     if auth.current_user() and not auth.is_demo_session():
         return redirect(next_url)
     ctx = {"next_url": next_url, "in_demo": auth.is_demo_session()}
-    if request.method == "GET":
+    if request.method != "POST":
         return render_template("login.html", **ctx)
     email = request.form.get("email", "").strip()
     password = request.form.get("password", "")
@@ -409,7 +409,7 @@ def plan():
     if not vs:
         flash("Register a vehicle first.")
         return redirect(url_for("onboarding"))
-    if request.method == "GET":
+    if request.method != "POST":
         recent_places = []
         seen = set()
         recent = db.trips(org_id(), limit=60)
