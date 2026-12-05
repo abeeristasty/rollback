@@ -168,8 +168,8 @@
       h2 { margin-top: 1.6rem; }
       .card { padding: 1rem; }
     }
-    /* Trips list as cards on phones */
-    @media (max-width: 640px) {
+    /* Trips list as cards on phones and narrow screens (an upright, unfolded iPhone Duo is ~670 px) */
+    @media (max-width: 760px) {
       table.stack-sm, table.stack-sm tbody { display: block; }
       table.stack-sm thead { display: none; }
       table.stack-sm tr { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "trip back" "meta act"; gap: 0.25rem 0.75rem; padding: 0.8rem 0.95rem; border-bottom: 1px solid var(--line); }
@@ -185,7 +185,7 @@
       .stats3 .stat .n { font-size: 1.15rem; }
     }
     .show-sm, .meta-cell { display: none; }
-    @media (max-width: 640px) { .show-sm { display: inline; } }
+    @media (max-width: 760px) { .show-sm { display: inline; } }
     .thumbs { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .thumb { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
     .thumb img, .thumb .doc { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: grid; place-items: center; background: #fafafa; font-weight: 700; color: var(--muted); text-decoration: none; }
