@@ -122,7 +122,8 @@ def csrf_protect():
 
 
 # Pages an account whose email isn't verified yet can still open.
-UNVERIFIED_OK = {"verify_pending", "verify_resend", "verify_email", "logout", "login", "signup", "healthz", "static"}
+UNVERIFIED_OK = {"verify_pending", "verify_resend", "verify_email", "logout", "login", "signup", "healthz", "static",
+                 "legal"}
 
 
 @app.before_request
@@ -990,14 +991,56 @@ def _ai_key() -> tuple[str | None, str | None]:
 def reports():
     year = _year_arg()
     _, key = _ai_key()
-    return render_template("reports.html", year=year, report=irs.year_report(org_id(), year),
-                           rates=irs.rate_periods(year), ai=db.latest_ai_report(org_id(), year), ai_ready=bool(key))
+    report = irs.year_report(org_id(), year)
+    ai = db.latest_ai_report(org_id(), year)
+    up_to_date = bool(ai and report["trip_count"] and ai["content"].get("_facts") == _report_facts(year, report)[1])
+    details = db.report_details(org_id(), year)
+    if not details["signer_name"]:
+        details["signer_name"] = db.org(org_id())["owner_name"]
+    return render_template("reports.html", year=year, report=report, rates=irs.rate_periods(year), ai=ai,
+                           ai_ready=bool(key), up_to_date=up_to_date, details=details)
+
+
+def _letter_details(year: int) -> dict:
+    """Saved letter details, ready to print: signer falls back to the owner, dates written out."""
+    d = db.report_details(org_id(), year)
+    d["signer_name"] = d["signer_name"] or db.org(org_id())["owner_name"]
+    for f in ("notice_date", "sign_date"):
+        try:
+            d[f] = date.fromisoformat(d[f]).strftime("%B %d, %Y").replace(" 0", " ")
+        except ValueError:
+            pass
+    return d
+
+
+@app.post("/reports/<int:year>/details")
+@auth.login_required
+def save_letter_details(year):
+    if auth.is_demo_session():
+        flash("The shared demo can't save letter details. Create your own account to save yours.")
+        return redirect(url_for("reports", year=year) + "#details")
+    f = request.form
+    data = {k: f.get(k, "")[:300] for k in db.REPORT_DETAIL_FIELDS}
+    data["irs_address"] = f.get("irs_address", "")[:400]
+    for k in ("notice_date", "sign_date"):
+        if data[k]:
+            try:
+                data[k] = date.fromisoformat(data[k]).isoformat()
+            except ValueError:
+                data[k] = ""
+    db.save_report_details(org_id(), year, data)
+    flash(f"Letter details saved for {year}. They're filled into the printed package.")
+    return redirect(url_for("reports", year=year) + "#details")
+
+
+def _report_facts(year: int, report: dict) -> tuple[dict, str]:
+    facts = ai_report.build_facts(db.org(org_id()), report, db.trips(org_id(), year=year), irs.rate_periods(year))
+    return facts, ai_report.facts_hash(facts)
 
 
 @app.post("/reports/<int:year>/ai")
 @auth.login_required
 def generate_ai_report(year):
-    o = db.org(org_id())
     provider, key = _ai_key()
     if not key:
         flash("AI reports aren't available right now. Try again later.")
@@ -1006,13 +1049,18 @@ def generate_ai_report(year):
     if not report["trip_count"]:
         flash(f"There are no logged trips in {year} to report on.")
         return redirect(url_for("reports", year=year))
-    facts = ai_report.build_facts(o, report, db.trips(org_id(), year=year), irs.rate_periods(year))
+    facts, fingerprint = _report_facts(year, report)
+    last = db.latest_ai_report(org_id(), year)
+    if last and last["content"].get("_facts") == fingerprint and not request.form.get("fresh"):
+        # Nothing in the year changed since the last report: open it instead of waiting on the AI again.
+        return redirect(url_for("report_package", year=year))
     try:
         content, model = ai_report.generate(provider, key, facts)
     except ai_report.ReportError as e:
         flash(str(e))
         return redirect(url_for("reports", year=year))
     content["_unverified"] = ai_report.check_numbers(content, facts)
+    content["_facts"] = fingerprint
     db.save_ai_report(org_id(), year, provider, model, content, auth.current_user())
     return redirect(url_for("report_package", year=year))
 
@@ -1029,8 +1077,11 @@ def report_package(year):
     by_vehicle: dict = {}
     for t in rows:
         by_vehicle.setdefault(t["vehicle_id"], []).append(t)
+    filled, blanks_left = ai_report.fill_blanks(ai["content"], _letter_details(year))
+    ai = dict(ai, content=dict(filled, _unverified=ai["content"].get("_unverified")))
     return render_template("package.html", year=year, ai=ai, report=report, rates=irs.rate_periods(year),
-                           by_vehicle=by_vehicle, org=db.org(org_id()), printed=date.today().isoformat())
+                           by_vehicle=by_vehicle, org=db.org(org_id()), printed=date.today().isoformat(),
+                           blanks_left=blanks_left)
 
 
 def _log_rows(year: int, vehicle_id: int | None):
@@ -1109,6 +1160,11 @@ def settings():
                 flash("Password changed.")
         return redirect(url_for("settings"))
     return render_template("settings.html", org=o)
+
+
+@app.get("/legal")
+def legal():
+    return render_template("legal.html")
 
 
 @app.get("/healthz")

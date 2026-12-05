@@ -18,5 +18,6 @@
     <label class="check"><input type="checkbox" name="remember" value="1" checked> Keep me logged in for 30 days</label>
     <button type="submit">Create account</button>
   </form>
+  <p class="legal-note" style="margin-top:0.8rem">By creating an account you accept the <a href="{{ url_for('legal') }}">disclaimer</a>: {{ app_name }} keeps records and isn't tax advice.</p>
   <div class="switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></div>
 {% endblock %}

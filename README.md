@@ -30,7 +30,15 @@ business mile, and print an AI-written, IRS-ready mileage package at tax time.
    environment variables; users never see or enter a key): a print-ready package with a cover letter to the IRS, a summary of how the records
    were kept, per-vehicle notes, the form-line worksheet and the full log. Rollback computes every
    number; the AI only writes the wording, receives only yearly totals (no trips, addresses or
-   emails), and any figure in its text that doesn't match is flagged before you print.
+   emails), and any figure in its text that doesn't match is flagged before you print. An
+   unchanged year reopens the last report instantly instead of calling the AI again.
+8. **Letter details** on the Reports page (taxpayer ID, IRS notice number and date, the address from
+   the notice, signer): saved per tax year and written into the package's blanks when it's shown.
+   They're never sent to the AI.
+
+A **disclaimer** (`/legal`) is linked on every page, at sign-up and on Reports: Rollback keeps
+records and isn't tax, legal or accounting advice. It's a starting point; have it reviewed before
+relying on it.
 
 **What you actually send the IRS:** with your return you file the totals on Schedule C / Form 4562;
 you keep the log. You mail the package if the IRS asks you to prove the deduction (to the address on

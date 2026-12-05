@@ -37,6 +37,8 @@
     .note { background: #f5f5f5; border-radius: 10px; padding: 0.6rem 0.8rem; font-size: 0.85rem; color: #404040; margin-bottom: 1rem; }
     .switch { margin-top: 1.4rem; font-size: 0.9rem; color: var(--muted); text-align: center; }
     .switch a { color: var(--ink); font-weight: 650; }
+    .legal-note { margin: 1rem 0 0; font-size: 0.74rem; color: var(--muted); text-align: center; }
+    .legal-note a { color: var(--muted); }
     .or { display: flex; align-items: center; gap: 0.75rem; color: #a3a3a3; font-size: 0.78rem; margin: 1.3rem 0 0; text-transform: uppercase; letter-spacing: 0.08em; }
     .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
     .hint { font-weight: 400; color: var(--muted); }
@@ -77,6 +79,7 @@
       {% endif %}
       {% if allow_signup %}<div class="switch">New to {{ app_name }}? <a href="{{ url_for('signup') }}">Create an account</a></div>{% endif %}
     {% endblock %}
+      <p class="legal-note">Not tax, legal or accounting advice. <a href="{{ url_for('legal') }}">Disclaimer</a></p>
     </div>
   </section>
 </body>

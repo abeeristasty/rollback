@@ -24,6 +24,8 @@
   </select></form>
 </div>
 
+<div class="info" style="margin-bottom:1rem">These figures and the AI-written text help you keep records; they aren't tax advice. Check them against your own records, and with a tax professional before you file. <a href="{{ url_for('legal') }}">Disclaimer</a></div>
+
 <div class="ai">
   <div>
     <h2><svg class="i" style="vertical-align:-3px"><use href="#i-spark"/></svg> AI-written IRS mileage report</h2>
@@ -34,23 +36,55 @@
     </ul>
   </div>
   <div>
-    {% if ai_ready %}
+    {% if ai_ready and up_to_date %}
+      <a class="btn big block" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the {{ year }} report</a>
+      <div class="meta">Up to date with your trips, so it opens instantly.</div>
+      <form method="post" action="{{ url_for('generate_ai_report', year=year) }}" id="genform" style="margin-top:0.5rem">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="fresh" value="1">
+        <button class="linkbtn small" type="submit" id="genbtn">Write it again with new wording</button>
+      </form>
+    {% elif ai_ready %}
       <form method="post" action="{{ url_for('generate_ai_report', year=year) }}" id="genform">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn big block" type="submit" id="genbtn" {{ "disabled" if not report.trip_count }}>
-          <svg class="i"><use href="#i-spark"/></svg>{{ "Regenerate" if ai else "Generate" }} {{ year }} report</button>
+          <svg class="i"><use href="#i-spark"/></svg>{{ "Update" if ai else "Generate" }} {{ year }} report</button>
       </form>
-      <div class="meta">Takes about a minute.</div>
+      <div class="meta">{% if ai %}Your trips changed since the last one. {% endif %}Usually under 20 seconds.</div>
     {% else %}
       <button class="btn big block" type="button" disabled><svg class="i"><use href="#i-spark"/></svg>Generate {{ year }} report</button>
       <div class="meta">AI reports aren't available right now.</div>
     {% endif %}
-    {% if ai %}
-      <a class="btn ghost block" style="margin-top:0.6rem" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the {{ year }} package</a>
+    {% if ai and not up_to_date %}
+      <a class="btn ghost block" style="margin-top:0.6rem" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the last report</a>
       <div class="meta">Last written {{ ai.created_at[:16].replace("T", " ") }} UTC</div>
     {% endif %}
   </div>
 </div>
+
+<h2 id="details">Letter details <span class="small muted" style="font-weight:450">for {{ year }}</span></h2>
+<form class="card stack" method="post" action="{{ url_for('save_letter_details', year=year) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="small muted" style="margin:0 0 0.9rem">What the report's bracketed blanks ask for. Saved for {{ year }} and filled into the printed package, so you don't write them by hand. Never sent to the AI. Leave anything blank to write it in on paper.</p>
+  <div class="row2">
+    <div><label for="taxpayer_id">Taxpayer ID <span class="hint">(EIN, or SSN for sole proprietors)</span></label>
+      <input id="taxpayer_id" name="taxpayer_id" type="text" autocomplete="off" spellcheck="false" value="{{ details.taxpayer_id }}" placeholder="12-3456789"></div>
+    <div><label for="notice_number">IRS notice or letter number</label>
+      <input id="notice_number" name="notice_number" type="text" autocomplete="off" value="{{ details.notice_number }}" placeholder="e.g. CP2000 or Letter 566"></div>
+  </div>
+  <div class="row2">
+    <div><label for="notice_date">Notice date</label><input id="notice_date" name="notice_date" type="date" value="{{ details.notice_date }}"></div>
+    <div><label for="sign_date">Signing date</label><input id="sign_date" name="sign_date" type="date" value="{{ details.sign_date }}"></div>
+  </div>
+  <label for="irs_address">IRS address from your notice</label>
+  <textarea id="irs_address" name="irs_address" rows="3" placeholder="Copy the reply address printed on the notice">{{ details.irs_address }}</textarea>
+  <div class="row2">
+    <div><label for="signer_name">Signer's name</label><input id="signer_name" name="signer_name" type="text" autocomplete="name" value="{{ details.signer_name }}"></div>
+    <div><label for="signer_title">Signer's title</label><input id="signer_title" name="signer_title" type="text" value="{{ details.signer_title }}" placeholder="e.g. Owner"></div>
+  </div>
+  <div class="actions" style="margin-top:1rem"><button class="btn" type="submit" {{ "disabled" if is_demo }}>Save letter details</button>
+    {% if ai %}<a class="btn ghost" href="{{ url_for('report_package', year=year) }}" target="_blank">See them in the package</a>{% endif %}</div>
+  {% if is_demo %}<p class="tiny faint" style="margin:0.6rem 0 0">The shared demo can't save these.</p>{% endif %}
+</form>
 
 <h2>What goes where</h2>
 <div class="card">
@@ -106,6 +140,11 @@
 {% block scripts %}
 <script>
   const f = document.getElementById("genform");
-  if (f) f.addEventListener("submit", () => { const b = document.getElementById("genbtn"); b.disabled = true; b.innerHTML = '<span class="spin"></span> Writing your report…'; });
+  if (f) f.addEventListener("submit", () => {
+    const b = document.getElementById("genbtn"), t0 = Date.now();
+    b.disabled = true;
+    const tick = () => { b.innerHTML = `<span class="spin"></span> Writing your report… ${Math.round((Date.now() - t0) / 1000)}s`; };
+    tick(); setInterval(tick, 1000);
+  });
 </script>
 {% endblock %}

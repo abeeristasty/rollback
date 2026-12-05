@@ -50,8 +50,10 @@ You get a FACT SHEET in JSON. Rules:
 - Use only numbers that appear in the fact sheet, written exactly as given (same rounding, $ and
   commas). Never compute new totals, percentages or dollar amounts, and never estimate.
 - Don't invent facts: no names, addresses, dates, IRS notice numbers or taxpayer ID numbers that
-  aren't in the fact sheet. Where the letter needs something missing, write a bracketed blank
-  such as [Taxpayer ID] or [IRS notice number and date] for the taxpayer to fill in by hand.
+  aren't in the fact sheet. Where the text needs one of these, write exactly one of these
+  bracketed blanks, spelled exactly like this (the app fills them in later): [Taxpayer ID],
+  [IRS notice number], [IRS notice date], [Address from your IRS notice], [Name], [Title], [Date].
+  Use no other bracketed blanks.
 - Plain, factual, professional English. No legal advice, no promises about the outcome, no hype.
 - Say which form the figures belong on, as the fact sheet states it (Schedule C Part IV and
   line 9, or Form 4562 Part V).
@@ -59,18 +61,20 @@ You get a FACT SHEET in JSON. Rules:
   heavy trucks that can't use the standard rate), mention them honestly in the relevant section.
 
 Write these fields:
-- cover_letter: a one-page letter to the Internal Revenue Service from the business, enclosing the
+Keep every field short and to the point; the tables and the log carry the detail.
+
+- cover_letter (at most 220 words): a letter to the Internal Revenue Service from the business, enclosing the
   mileage records for the tax year. Address it "Internal Revenue Service" followed by the bracketed
   blank "[Address from your IRS notice]". Include "Re:" with the tax year and the form. End with a
-  signature block using the owner name if given, else "[Name]", plus "[Title]" and "[Date]".
+  signature block of "[Name]", "[Title]" and "[Date]", each on its own line.
   Separate paragraphs with blank lines.
-- summary: 1-2 paragraphs: vehicles, business miles, the standard mileage amount, and the IRS rate(s).
-- methodology: how the records were kept: logged trip by trip (the share logged within a day,
+- summary (one paragraph, at most 90 words): vehicles, business miles, the standard mileage amount, and the IRS rate(s).
+- methodology (one paragraph, at most 90 words): how the records were kept: logged trip by trip (the share logged within a day,
   from the fact sheet), how miles were measured (odometer readings vs map route distance), business
   purpose recorded for each business trip, edits preserved with history.
-- vehicle_notes: one short note per vehicle in the fact sheet, using its figures.
-- records_statement: a short statement that the attached log is the taxpayer's contemporaneous
-  record, with a line for the signature and date as bracketed blanks."""
+- vehicle_notes: one note per vehicle in the fact sheet, at most 35 words each, using its figures.
+- records_statement (at most 50 words): a statement that the attached log is the taxpayer's contemporaneous
+  record, ending with "[Name]" and "[Date]" for the signer."""
 
 
 # ---------- API key: only from the server's private environment variables ----------
@@ -160,6 +164,56 @@ def _parse(text: str) -> dict:
     return data
 
 
+# The bracketed blanks the AI may write, and the saved letter detail that fills each one.
+PLACEHOLDERS = {
+    "[Taxpayer ID]": "taxpayer_id",
+    "[IRS notice number]": "notice_number",
+    "[IRS notice date]": "notice_date",
+    "[Address from your IRS notice]": "irs_address",
+    "[Name]": "signer_name",
+    "[Title]": "signer_title",
+    "[Date]": "sign_date",
+}
+# Spellings older reports used.
+_LEGACY = {"[IRS notice number and date]": ("notice_number", "notice_date")}
+
+
+def fill_blanks(content: dict, details: dict) -> tuple[dict, list[str]]:
+    """Copy of the report text with saved letter details written into its bracketed blanks,
+    plus the blanks still empty. Done at display time, so editing details never needs a new report."""
+    left: set[str] = set()
+
+    def fill(text: str) -> str:
+        for ph, field in PLACEHOLDERS.items():
+            if ph in text:
+                if details.get(field):
+                    text = text.replace(ph, details[field])
+                else:
+                    left.add(ph)
+        for ph, fields in _LEGACY.items():
+            if ph in text:
+                vals = [details[f] for f in fields if details.get(f)]
+                if len(vals) == len(fields):
+                    text = text.replace(ph, ", ".join(vals))
+                else:
+                    left.add(ph)
+        left.update(m for m in re.findall(r"\[[^\[\]\n]{2,60}\]", text))
+        return text
+
+    out = dict(content)
+    for k in ("cover_letter", "summary", "methodology", "records_statement"):
+        if isinstance(out.get(k), str):
+            out[k] = fill(out[k])
+    out["vehicle_notes"] = [dict(n, note=fill(n.get("note", ""))) for n in content.get("vehicle_notes", [])]
+    return out, sorted(left)
+
+
+def facts_hash(facts: dict) -> str:
+    """Fingerprint of a fact sheet, so an unchanged year reuses the last report instead of waiting on the AI."""
+    import hashlib
+    return hashlib.sha256((SYSTEM + json.dumps(facts, sort_keys=True)).encode()).hexdigest()[:24]
+
+
 def _user_message(facts: dict) -> str:
     return "FACT SHEET (JSON):\n" + json.dumps(facts, indent=1) + "\n\nWrite the report fields."
 
@@ -184,7 +238,8 @@ def _anthropic(api_key: str, facts: dict) -> dict:
         with client.beta.messages.stream(
             model=ANTHROPIC_MODEL,
             max_tokens=32000,
-            output_config={"effort": "medium",
+            # Low effort: the job is wording around fixed figures, so deep thinking only adds wait.
+            output_config={"effort": "low",
                            "format": {"type": "json_schema", "schema": CONTENT_SCHEMA}},
             # If a safety classifier declines, the API retries on a fallback model.
             betas=["server-side-fallback-2026-07-01"],
