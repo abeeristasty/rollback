@@ -9,7 +9,7 @@
 
 <form class="card" method="post" action="{{ url_for('add_by_vin') }}" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:end;margin-bottom:1.25rem">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div style="flex:2;min-width:15rem"><label class="lbl" for="vin" style="margin-top:0">Add a vehicle by VIN <span class="hint">(decoded with NHTSA)</span></label>
+  <div style="flex:2;min-width:15rem"><label class="lbl" for="vin" style="margin-top:0">Add a vehicle by VIN <span class="hint">(we fill in the details)</span></label>
     <input id="vin" name="vin" type="text" required maxlength="20" autocapitalize="characters" spellcheck="false" placeholder="17-character VIN" class="mono"></div>
   <div style="flex:1;min-width:9rem"><label class="lbl" for="nick" style="margin-top:0">Nickname</label><input id="nick" name="name" type="text" placeholder="optional"></div>
   <button class="btn" type="submit"><svg class="i"><use href="#i-plus"/></svg>Add</button>

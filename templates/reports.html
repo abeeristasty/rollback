@@ -30,7 +30,7 @@
     <p>A print-ready package: a cover letter to the IRS, a plain-English summary of how your records were kept, notes per vehicle, the form-line worksheet and your full {{ year }} log.</p>
     <ul>
       <li>Every number is calculated by {{ app_name }}; the AI only writes the wording, and any figure it gets wrong is flagged.</li>
-      <li>Only yearly totals are sent to the AI: no individual trips, addresses or driver emails.</li>
+      <li>Only yearly totals are used: no individual trips, addresses or emails.</li>
     </ul>
   </div>
   <div>
@@ -40,10 +40,10 @@
         <button class="btn big block" type="submit" id="genbtn" {{ "disabled" if not report.trip_count }}>
           <svg class="i"><use href="#i-spark"/></svg>{{ "Regenerate" if ai else "Generate" }} {{ year }} report</button>
       </form>
-      <div class="meta">Uses {{ ai_provider }} with {{ ai_where }}. Takes about a minute.</div>
+      <div class="meta">Takes about a minute.</div>
     {% else %}
-      <a class="btn big block" href="{{ url_for('settings') }}#ai">Add an Anthropic or Groq key</a>
-      <div class="meta">Needed once. Groq has a free tier.</div>
+      <button class="btn big block" type="button" disabled><svg class="i"><use href="#i-spark"/></svg>Generate {{ year }} report</button>
+      <div class="meta">AI reports aren't available right now.</div>
     {% endif %}
     {% if ai %}
       <a class="btn ghost block" style="margin-top:0.6rem" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the {{ year }} package</a>
