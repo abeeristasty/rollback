@@ -119,6 +119,15 @@ CREATE TABLE IF NOT EXISTS trip_history (
     before     TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS report_details (
+    id         {PK},
+    org_id     BIGINT NOT NULL REFERENCES orgs(id),
+    year       INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (org_id, year)
+);
+
 CREATE TABLE IF NOT EXISTS ai_reports (
     id         {PK},
     org_id     BIGINT NOT NULL REFERENCES orgs(id),
@@ -467,6 +476,24 @@ def bulk_insert_trips(org_id: int, rows: list[dict], driver: str) -> None:
 def save_ai_report(org_id: int, year: int, provider: str, model: str, content: dict, user: str) -> int:
     return insert("INSERT INTO ai_reports(org_id, year, provider, model, content, created_by, created_at) "
                   "VALUES(?,?,?,?,?,?,?)", (org_id, year, provider, model, json.dumps(content), user, now()))
+
+
+# Letter details: what the package's bracketed blanks ask for (taxpayer ID, IRS notice, signer).
+REPORT_DETAIL_FIELDS = ["taxpayer_id", "notice_number", "notice_date", "irs_address", "signer_name", "signer_title",
+                        "sign_date"]
+
+
+def report_details(org_id: int, year: int) -> dict:
+    row = q("SELECT data FROM report_details WHERE org_id = ? AND year = ?", (org_id, year), one=True)
+    data = json.loads(row["data"]) if row else {}
+    return {f: data.get(f, "") for f in REPORT_DETAIL_FIELDS}
+
+
+def save_report_details(org_id: int, year: int, data: dict) -> None:
+    clean = {f: str(data.get(f, "")).strip() for f in REPORT_DETAIL_FIELDS}
+    run("INSERT INTO report_details(org_id, year, data, updated_at) VALUES(?,?,?,?) "
+        "ON CONFLICT(org_id, year) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        (org_id, year, json.dumps(clean), now()))
 
 
 def latest_ai_report(org_id: int, year: int):

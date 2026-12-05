@@ -36,7 +36,8 @@
   {% if c._unverified %}
     <div class="flag screen"><b>Check before mailing:</b> the AI's text mentions figures that don't match {{ app_name }}'s numbers: {{ c._unverified|join(", ") }}. The tables are correct; edit or regenerate the text.</div>
   {% endif %}
-  <div class="flag screen">Before you mail it: fill in the bracketed blanks (your taxpayer ID, the IRS notice number and the address from your notice), sign it, and keep a copy. You normally send this only when the IRS asks for proof of your car and truck expenses; with your return you just file the totals.</div>
+  <div class="flag screen">Not tax advice: {{ app_name }} prepares records and wording, and the AI text can contain mistakes. Read every page and check it with a tax professional if you're unsure. This note doesn't print. <a href="{{ url_for('legal') }}">Disclaimer</a></div>
+  <div class="flag screen">{% if blanks_left %}Still blank: {{ blanks_left|join(", ") }}. <a href="{{ url_for('reports', year=year) }}#details">Fill them in on the Reports page</a> and they appear here, or write them in by hand.{% else %}Every blank is filled in from your letter details.{% endif %} Before you mail it, sign it and keep a copy. You normally send this only when the IRS asks for proof of your car and truck expenses; with your return you just file the totals.</div>
 
   <section class="page letter">
     <div class="k">Cover letter</div>

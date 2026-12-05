@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disclaimer · {{ app_name }}</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; background: #f7f7f7; color: #0a0a0a; font: 15px/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    main { max-width: 720px; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+    a { color: #0a0a0a; text-underline-offset: 3px; }
+    .back { font-size: 0.88rem; color: #737373; }
+    h1 { font-size: 2rem; letter-spacing: -0.03em; margin: 1rem 0 0.2rem; }
+    .updated { color: #737373; font-size: 0.85rem; margin: 0 0 1.6rem; }
+    .card { background: #fff; border: 1px solid #ebebeb; border-radius: 16px; padding: 0.4rem 1.6rem 1.2rem; }
+    h2 { font-size: 1.02rem; margin: 1.4rem 0 0.3rem; letter-spacing: -0.01em; }
+    p { margin: 0 0 0.6rem; color: #262626; }
+    .lead { font-size: 1.02rem; background: #0a0a0a; color: #fff; border-radius: 14px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; }
+    .lead p { color: #fff; margin: 0; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="{{ url_for('dashboard') if current_user else url_for('login') }}">← Back to {{ app_name }}</a>
+  <h1>Disclaimer</h1>
+  <p class="updated">Last updated December 5, 2026</p>
+
+  <div class="lead"><p>{{ app_name }} is a record-keeping tool. It is not tax, legal or accounting advice. Check everything with your own records, and with a qualified tax professional before you file.</p></div>
+
+  <div class="card">
+    <h2>Not professional advice</h2>
+    <p>Nothing in {{ app_name }} is tax, legal, accounting or financial advice. That includes its figures, form-line suggestions, warnings and AI-written text. Using {{ app_name }} doesn't create a professional or advisory relationship. For advice about your situation, talk to a qualified tax professional, such as a CPA or an enrolled agent.</p>
+
+    <h2>You're responsible for your return</h2>
+    <p>You decide what to deduct and what to file. Check every figure against your own records before you use it on a tax return or send it to anyone, including the IRS.</p>
+
+    <h2>Accuracy of figures</h2>
+    <p>Results depend on the trips, readings and vehicle details you enter. Distances measured from the map are estimates from route data and can differ from the miles actually driven; odometer readings are the stronger record. Vehicle details looked up from a VIN come from public data and may be incomplete or wrong.</p>
+
+    <h2>IRS rules and rates change</h2>
+    <p>{{ app_name }} applies the IRS standard mileage rates and rules it was built with. They may change, may be out of date, or may not apply to your situation, for example because of how you've claimed a vehicle in earlier years. Check the current rules at irs.gov.</p>
+
+    <h2>AI-written text</h2>
+    <p>Reports can include text written by an AI model. It can contain mistakes or wording that doesn't fit your circumstances. Read it, correct it and fill in every blank before you sign, print or mail anything.</p>
+
+    <h2>Not affiliated with the IRS</h2>
+    <p>{{ app_name }} is not affiliated with, endorsed by or connected to the Internal Revenue Service or any government agency. It doesn't file anything for you.</p>
+
+    <h2>Sample data</h2>
+    <p>The demo fleet shows a fictional business with made-up trips. It isn't a real company's records.</p>
+
+    <h2>Your information</h2>
+    <p>Your account, trips, vehicles and letter details are stored so the service can work. When you generate an AI report, only yearly totals are used to write it: no individual trips, addresses, emails or taxpayer ID. Letter details you save are added to the printed package afterwards, on our server.</p>
+
+    <h2>No warranty</h2>
+    <p>{{ app_name }} is provided "as is" and "as available", without warranties of any kind, express or implied, including warranties of accuracy, fitness for a particular purpose and uninterrupted service.</p>
+
+    <h2>Limitation of liability</h2>
+    <p>To the fullest extent the law allows, {{ app_name }} and the people who make it are not liable for any loss or damage arising from its use, including tax assessments, penalties, interest, or deductions that are disallowed or missed.</p>
+  </div>
+</main>
+</body>
+</html>

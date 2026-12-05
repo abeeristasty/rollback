@@ -22,7 +22,8 @@
   </style>
 </head>
 <body>
-  <div class="bar"><button onclick="window.print()">Print / Save as PDF</button></div>
+  <div class="bar"><button onclick="window.print()">Print / Save as PDF</button>
+    <span style="margin-left:0.8rem;color:#666">Records only, not tax advice (this note doesn't print). <a href="{{ url_for('legal') }}">Disclaimer</a></span></div>
   <h1>Business mileage log · {{ year }}</h1>
   <div class="meta">{{ business_name }} · printed {{ printed }} · each trip shows when it was logged (UTC). "Edited" marks trips changed after logging; earlier versions are kept.</div>
 
