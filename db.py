@@ -28,6 +28,7 @@ if IS_PG:
 
 PK = "BIGSERIAL PRIMARY KEY" if IS_PG else "INTEGER PRIMARY KEY"
 FLOAT = "DOUBLE PRECISION" if IS_PG else "REAL"
+BLOB = "BYTEA" if IS_PG else "BLOB"
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS orgs (
@@ -51,7 +52,21 @@ CREATE TABLE IF NOT EXISTS users (
     role          TEXT NOT NULL DEFAULT 'owner',
     created_at    TEXT NOT NULL,
     last_login_at TEXT,
-    email_verified_at TEXT
+    email_verified_at TEXT,
+    name          TEXT NOT NULL DEFAULT '',
+    disabled      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS invites (
+    id          {PK},
+    org_id      BIGINT NOT NULL REFERENCES orgs(id),
+    email       TEXT NOT NULL,
+    role        TEXT NOT NULL DEFAULT 'driver',
+    token_hash  TEXT NOT NULL UNIQUE,
+    created_by  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    accepted_at TEXT,
+    revoked_at  TEXT
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -106,9 +121,43 @@ CREATE TABLE IF NOT EXISTS trips (
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
     completed_at    TEXT,
-    deleted_at      TEXT
+    deleted_at      TEXT,
+    recurring_id    BIGINT
 );
 CREATE INDEX IF NOT EXISTS trips_org_date ON trips(org_id, trip_date);
+
+CREATE TABLE IF NOT EXISTS recurring (
+    id           {PK},
+    org_id       BIGINT NOT NULL REFERENCES orgs(id),
+    vehicle_id   BIGINT NOT NULL REFERENCES vehicles(id),
+    driver       TEXT NOT NULL,
+    weekdays     TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    purpose      TEXT NOT NULL DEFAULT '',
+    origin       TEXT NOT NULL,
+    destination  TEXT NOT NULL,
+    origin_lat {FLOAT}, origin_lng {FLOAT}, dest_lat {FLOAT}, dest_lng {FLOAT},
+    route_miles  {FLOAT},
+    active       INTEGER NOT NULL DEFAULT 1,
+    starts_on    TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attachments (
+    id           {PK},
+    org_id       BIGINT NOT NULL REFERENCES orgs(id),
+    trip_id      BIGINT,
+    vehicle_id   BIGINT,
+    year         INTEGER,
+    kind         TEXT NOT NULL,
+    label        TEXT NOT NULL DEFAULT '',
+    content_type TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    data         {BLOB} NOT NULL,
+    created_by   TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS attachments_trip ON attachments(trip_id);
 
 CREATE TABLE IF NOT EXISTS trip_history (
     id         {PK},
@@ -205,6 +254,17 @@ def _migrate(conn) -> None:
         # Accounts made before email verification existed count as verified.
         conn.execute("UPDATE users SET email_verified_at = created_at")
         conn.commit()
+    for table, column, ddl in [
+        ("users", "name", "TEXT NOT NULL DEFAULT ''"),
+        ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("trips", "recurring_id", "BIGINT"),
+    ]:
+        if not _has_column(conn, table, column):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            conn.commit()
+    # One scheduled trip per weekly rule per day, even if two requests make them at once.
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS trips_recurring_day ON trips(recurring_id, trip_date)")
+    conn.commit()
 
 
 def _safely(fn):
@@ -273,9 +333,48 @@ def update_org(org_id: int, **fields) -> None:
     run(f"UPDATE orgs SET {cols} WHERE id = ?", (*fields.values(), org_id))
 
 
-def create_user(org_id: int, email: str, password_hash: str, role: str = "owner") -> int:
-    return insert("INSERT INTO users(org_id, email, password_hash, role, created_at) VALUES(?,?,?,?,?)",
-                  (org_id, email.strip().lower(), password_hash, role, now()))
+def create_user(org_id: int, email: str, password_hash: str, role: str = "owner", name: str = "") -> int:
+    return insert("INSERT INTO users(org_id, email, password_hash, role, name, created_at) VALUES(?,?,?,?,?,?)",
+                  (org_id, email.strip().lower(), password_hash, role, name.strip()[:120], now()))
+
+
+def org_users(org_id: int):
+    return q("SELECT * FROM users WHERE org_id = ? ORDER BY role DESC, created_at", (org_id,))
+
+
+def set_user_disabled(user_id: int, disabled: bool) -> None:
+    run("UPDATE users SET disabled = ? WHERE id = ?", (int(disabled), user_id))
+
+
+def delete_user(user_id: int) -> None:
+    run("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+# ---------- invites (an owner adds drivers) ----------
+
+def create_invite(org_id: int, email: str, token_hash: str, created_by: str, role: str = "driver") -> int:
+    run("UPDATE invites SET revoked_at = ? WHERE org_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL",
+        (now(), org_id, email, ))
+    return insert("INSERT INTO invites(org_id, email, role, token_hash, created_by, created_at) VALUES(?,?,?,?,?,?)",
+                  (org_id, email.strip().lower(), role, token_hash, created_by, now()))
+
+
+def invite_by_hash(token_hash: str):
+    return q("SELECT * FROM invites WHERE token_hash = ? AND accepted_at IS NULL AND revoked_at IS NULL",
+             (token_hash,), one=True)
+
+
+def pending_invites(org_id: int):
+    return q("SELECT * FROM invites WHERE org_id = ? AND accepted_at IS NULL AND revoked_at IS NULL "
+             "ORDER BY created_at DESC", (org_id,))
+
+
+def accept_invite(invite_id: int) -> None:
+    run("UPDATE invites SET accepted_at = ? WHERE id = ?", (now(), invite_id))
+
+
+def revoke_invite(org_id: int, invite_id: int) -> None:
+    run("UPDATE invites SET revoked_at = ? WHERE id = ? AND org_id = ?", (now(), invite_id, org_id))
 
 
 def user_by_email(email: str):
@@ -363,7 +462,7 @@ def last_odometer(vehicle_id: int):
 # ---------- trips ----------
 
 def trips(org_id: int, year: int | None = None, vehicle_id: int | None = None, status: str | None = "completed",
-          limit: int | None = None):
+          limit: int | None = None, driver: str | None = None, month: str | None = None):
     sql = ("SELECT t.*, v.name AS vehicle_name, v.plate AS vehicle_plate, v.vin AS vehicle_vin, v.kind AS vehicle_kind "
            "FROM trips t JOIN vehicles v ON v.id = t.vehicle_id "
            "WHERE t.org_id = ? AND t.deleted_at IS NULL")
@@ -377,17 +476,134 @@ def trips(org_id: int, year: int | None = None, vehicle_id: int | None = None, s
     if vehicle_id:
         sql += " AND t.vehicle_id = ?"
         args.append(vehicle_id)
+    if driver:
+        sql += " AND t.driver = ?"
+        args.append(driver)
+    if month:  # YYYY-MM
+        sql += " AND t.trip_date LIKE ?"
+        args.append(f"{month}-%")
     sql += " ORDER BY t.trip_date DESC, t.id DESC"
     if limit:
         sql += f" LIMIT {int(limit)}"
     return q(sql, args)
 
 
-def upcoming(org_id: int):
+def upcoming(org_id: int, driver: str | None = None):
     return q("SELECT t.*, v.name AS vehicle_name, v.kind AS vehicle_kind FROM trips t "
              "JOIN vehicles v ON v.id = t.vehicle_id "
-             "WHERE t.org_id = ? AND t.deleted_at IS NULL AND t.status = 'planned' "
-             "ORDER BY t.trip_date, t.id", (org_id,))
+             "WHERE t.org_id = ? AND t.deleted_at IS NULL AND t.status = 'planned'"
+             + (" AND t.driver = ?" if driver else "") + " ORDER BY t.trip_date, t.id",
+             (org_id, driver) if driver else (org_id,))
+
+
+def trip_drivers(org_id: int) -> list[str]:
+    return [r["driver"] for r in q("SELECT DISTINCT driver FROM trips WHERE org_id = ? AND deleted_at IS NULL "
+                                   "ORDER BY driver", (org_id,))]
+
+
+# ---------- recurring weekly trips ----------
+
+RECURRING_COLS = ["vehicle_id", "driver", "weekdays", "kind", "purpose", "origin", "destination", "origin_lat",
+                  "origin_lng", "dest_lat", "dest_lng", "route_miles", "starts_on"]
+
+
+def add_recurring(org_id: int, data: dict) -> int:
+    return insert(f"INSERT INTO recurring(org_id, {', '.join(RECURRING_COLS)}, created_at) "
+                  f"VALUES(?, {', '.join('?' * len(RECURRING_COLS))}, ?)",
+                  (org_id, *[data.get(c) for c in RECURRING_COLS], now()))
+
+
+def recurring_rules(org_id: int, driver: str | None = None, active_only: bool = True):
+    sql = ("SELECT r.*, v.name AS vehicle_name FROM recurring r JOIN vehicles v ON v.id = r.vehicle_id "
+           "WHERE r.org_id = ?")
+    args: list = [org_id]
+    if active_only:
+        sql += " AND r.active = 1"
+    if driver:
+        sql += " AND r.driver = ?"
+        args.append(driver)
+    return q(sql + " ORDER BY r.id", args)
+
+
+def recurring_rule(org_id: int, rule_id: int):
+    return q("SELECT * FROM recurring WHERE id = ? AND org_id = ?", (rule_id, org_id), one=True)
+
+
+def stop_recurring(org_id: int, rule_id: int, user: str, from_day: str) -> int:
+    """Stop a rule and cancel its scheduled trips from from_day on. Returns how many were cancelled."""
+    run("UPDATE recurring SET active = 0 WHERE id = ? AND org_id = ?", (rule_id, org_id))
+    rows = q("SELECT id FROM trips WHERE org_id = ? AND recurring_id = ? AND status = 'planned' "
+             "AND deleted_at IS NULL AND trip_date >= ?", (org_id, rule_id, from_day))
+    for r in rows:
+        delete_trip(org_id, r["id"], user)
+    return len(rows)
+
+
+def recurring_dates_made(rule_id: int) -> set[str]:
+    """Every date a rule already made a trip for, including cancelled ones (so they aren't made again)."""
+    return {r["trip_date"] for r in q("SELECT trip_date FROM trips WHERE recurring_id = ?", (rule_id,))}
+
+
+# ---------- attachments (receipt and odometer photos) ----------
+
+def add_attachment(org_id: int, kind: str, content_type: str, data: bytes, created_by: str,
+                   trip_id: int | None = None, vehicle_id: int | None = None, year: int | None = None,
+                   label: str = "") -> int:
+    return insert("INSERT INTO attachments(org_id, trip_id, vehicle_id, year, kind, label, content_type, size, data, "
+                  "created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                  (org_id, trip_id, vehicle_id, year, kind, label, content_type, len(data), data, created_by, now()))
+
+
+def attachment(org_id: int, att_id: int):
+    return q("SELECT * FROM attachments WHERE id = ? AND org_id = ?", (att_id, org_id), one=True)
+
+
+def attachments_for(org_id: int, trip_id: int | None = None, vehicle_id: int | None = None,
+                    year: int | None = None):
+    sql = "SELECT id, trip_id, vehicle_id, year, kind, label, content_type, size, created_by, created_at " \
+          "FROM attachments WHERE org_id = ?"
+    args: list = [org_id]
+    for col, val in (("trip_id", trip_id), ("vehicle_id", vehicle_id), ("year", year)):
+        if val is not None:
+            sql += f" AND {col} = ?"
+            args.append(val)
+    return q(sql + " ORDER BY id", args)
+
+
+def attachment_counts(org_id: int) -> dict[int, int]:
+    return {r["trip_id"]: r["n"] for r in q("SELECT trip_id, COUNT(*) AS n FROM attachments WHERE org_id = ? "
+                                            "AND trip_id IS NOT NULL GROUP BY trip_id", (org_id,))}
+
+
+def delete_attachment(org_id: int, att_id: int) -> None:
+    run("DELETE FROM attachments WHERE id = ? AND org_id = ?", (att_id, org_id))
+
+
+def all_attachments(org_id: int):
+    return q("SELECT * FROM attachments WHERE org_id = ? ORDER BY id", (org_id,))
+
+
+# ---------- deleting a whole business ----------
+
+@_safely
+def delete_org(org_id: int) -> None:
+    """Everything the business stored, in one transaction."""
+    conn = get_db()
+    trip_ids = "SELECT id FROM trips WHERE org_id = ?"
+    vehicle_ids = "SELECT id FROM vehicles WHERE org_id = ?"
+    for sql in [f"DELETE FROM trip_history WHERE trip_id IN ({trip_ids})",
+                "DELETE FROM attachments WHERE org_id = ?",
+                "DELETE FROM trips WHERE org_id = ?",
+                "DELETE FROM recurring WHERE org_id = ?",
+                f"DELETE FROM vehicle_years WHERE vehicle_id IN ({vehicle_ids})",
+                "DELETE FROM vehicles WHERE org_id = ?",
+                "DELETE FROM ai_reports WHERE org_id = ?",
+                "DELETE FROM report_details WHERE org_id = ?",
+                "DELETE FROM invites WHERE org_id = ?",
+                "DELETE FROM users WHERE org_id = ?",
+                "DELETE FROM orgs WHERE id = ?"]:
+        conn.execute(_sql(sql), (org_id,))
+    conn.commit()
 
 
 def trip(org_id: int, trip_id: int):
@@ -404,7 +620,7 @@ def overlapping_trips(vehicle_id: int, start: int, end: int, exclude_id: int | N
 
 TRIP_COLS = ["vehicle_id", "trip_date", "kind", "status", "miles", "miles_source", "route_miles",
              "start_odometer", "end_odometer", "origin", "destination", "origin_lat", "origin_lng",
-             "dest_lat", "dest_lng", "purpose", "tolls_parking_cents", "completed_at"]
+             "dest_lat", "dest_lng", "purpose", "tolls_parking_cents", "completed_at", "recurring_id"]
 
 
 def add_trip(org_id: int, data: dict, driver: str) -> int:

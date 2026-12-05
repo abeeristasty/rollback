@@ -114,6 +114,13 @@
   <div class="warn" style="margin-top:1rem"><b>Form 2290:</b> {{ h.vehicle.name }} has {{ "{:,}".format(h.miles) }} miles in the {{ h.start.strftime("%b %Y") }}–{{ h.end.strftime("%b %Y") }} period ({{ "over" if h.status == "over" else "close to" }} the {{ "{:,}".format(h.limit) }}-mile limit).</div>
 {% endfor %}
 
+{% for r in reminders %}
+  <div class="{{ 'warn' if r.urgent else 'info' }}" style="margin-top:1rem;display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap">
+    <span><b>{{ r.label }}, {{ r.year }} odometer:</b> {{ r.vehicles|map(attribute="name")|join(", ") }} {{ "has" if r.vehicles|length == 1 else "have" }} no reading yet. The IRS forms need each vehicle's total miles for the year{% if not r.urgent %}; if you don't have it, use your earliest reading of the year{% endif %}.</span>
+    <a class="btn small {{ '' if r.urgent else 'ghost' }}" href="{{ url_for('vehicle_list', year=r.year) }}">Enter readings</a>
+  </div>
+{% endfor %}
+
 {% set months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"] %}
 
 {% if upcoming %}
@@ -127,6 +134,20 @@
         <span class="name">{{ t.destination|short }}</span>
         <span class="meta">{% if t.value %}<span class="money">{{ t.value|money }}</span>{% else %}{{ t.route_miles|mi }} mi{% endif %}</span>
       </button>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if rules %}
+<section class="shelf" id="repeats">
+  <h2>Repeating <span class="c">{{ rules|length }}</span></h2>
+  <div class="card flush">
+    {% for r in rules %}
+      <div class="mini"><span class="d" style="width:auto;min-width:5.5rem">{{ r.days }}</span>
+        <span class="w">{{ r.origin|short }} → {{ r.destination|short }} <span class="muted">· {{ r.vehicle_name }}{% if is_owner and r.driver != current_user %} · {{ r.driver }}{% endif %}</span></span>
+        <form method="post" action="{{ url_for('stop_recurring', rule_id=r.id) }}" onsubmit="return confirm('Stop repeating this trip? Its scheduled trips are cancelled.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small ghost" type="submit">Stop</button></form></div>
     {% endfor %}
   </div>
 </section>
@@ -162,6 +183,7 @@
   </div>
 </section>
 
+{% if is_owner %}
 <section class="shelf">
   <h2>Vehicles {% if vehicles %}<span class="c">{{ vehicles|length }}</span>{% endif %}</h2>
   {% if not vehicles %}<p class="empty-hint">Add a vehicle by VIN (we fill in the details), or just give it a name when you log your first trip.</p>{% endif %}
@@ -188,11 +210,12 @@
     </a>
   </div>
 </section>
+{% endif %}
 
 <section class="shelf">
   <h2>Reports &amp; tools</h2>
   <div class="apps">
-    {% set tools = [
+    {% if is_owner %}{% set tools = [
       ("IRS report " ~ year, "Schedule C · 4562", url_for("reports"), "file", "t0", "irs report tax schedule c 4562 form 2290"),
       ("AI report", "ready to mail", url_for("reports") ~ "#ai", "spark", "t4", "ai report generate letter mail irs"),
       ("Printable log", year|string, url_for("log_print", year=year), "print", "t1", "print log pdf records"),
@@ -200,8 +223,16 @@
       ("All trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
       ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
       ("Fleet", "years & odometers", url_for("vehicle_list"), "truck", "t1", "fleet vehicles odometer"),
+      ("Team", "invite drivers", url_for("team"), "users", "t0", "team drivers invite members people"),
+      ("Reimbursement", "monthly statements", url_for("reimbursements"), "file", "t2", "reimbursement pay statement employee monthly"),
       ("Settings", "business · password", url_for("settings"), "gear", "t3", "settings account password business"),
-    ] %}
+    ] %}{% else %}{% set tools = [
+      ("Reimbursement", "this month", url_for("reimbursements"), "file", "t0", "reimbursement pay statement monthly"),
+      ("My trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
+      ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
+      ("Download", "my trips (CSV)", url_for("export_data"), "down", "t3", "csv export download my data"),
+      ("Settings", "password", url_for("settings"), "gear", "t1", "settings password account"),
+    ] %}{% endif %}
     {% for name, meta, href, icon, tone, words in tools %}
       <a class="app" href="{{ href }}" data-search="{{ name }} {{ words }}">
         <span class="ico glyph {{ tone }}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-{{ icon }}"/></svg></span>
@@ -255,7 +286,20 @@
         <a class="btn ghost" id="sh_map" href="#">Edit on map</a>
         <button class="btn" type="submit" name="action" value="log" id="sh_go"><svg class="i"><use href="#i-check"/></svg><span>Log trip</span></button>
       </div>
+      <p class="tiny faint" id="sh_offline" style="display:none;margin:0.6rem 0 0">You're offline. Logging saves it on this phone and sends it when you're back online.</p>
     </div>
+  </form>
+  <form method="post" action="{{ url_for('new_recurring') }}" id="repeatform" class="body" style="padding-top:0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="trip_id" id="rp_trip"><input type="hidden" name="vehicle_id" id="rp_vehicle">
+    <input type="hidden" name="kind" id="rp_kind"><input type="hidden" name="purpose" id="rp_purpose">
+    <details><summary>Repeat every week</summary>
+      <div class="seg" style="margin-top:0.6rem">
+        {% for d in ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"] %}<label><input type="checkbox" name="weekday" value="{{ loop.index0 }}"><span>{{ d }}</span></label>{% endfor %}
+      </div>
+      <p class="tiny faint" style="margin:0.5rem 0">Each one appears under Scheduled a week ahead; tap Log it when it's done.</p>
+      <button class="btn small" type="submit">Repeat weekly</button>
+    </details>
   </form>
 </dialog>
 
@@ -338,12 +382,26 @@
     $("sh_vehicle").value = cur.vehicle_id; $("sh_date").value = TODAY; $("sh_purpose").value = cur.purpose || "";
     document.querySelector(`#sheetform input[name=kind][value="${cur.kind}"]`).checked = true;
     $("sh_map").href = "{{ url_for('plan') }}?trip=" + cur.trip_id;
+    document.querySelectorAll("#repeatform input[name=weekday]").forEach(c => c.checked = cur.usual_day !== null && +c.value === cur.usual_day);
+    $("repeatform").querySelector("details").open = false;
+    $("sh_offline").style.display = navigator.onLine ? "none" : "block";
     estimate(); sheet.showModal();
     setTimeout(() => $("sh_go").focus(), 50);
   }));
   ["sh_vehicle", "sh_date"].forEach(id => $(id).addEventListener("change", estimate));
   document.querySelectorAll("#sheetform input[name=kind]").forEach(r => r.addEventListener("change", estimate));
+  $("repeatform").addEventListener("submit", () => {
+    $("rp_trip").value = cur.trip_id; $("rp_vehicle").value = $("sh_vehicle").value;
+    $("rp_kind").value = document.querySelector("#sheetform input[name=kind]:checked").value; $("rp_purpose").value = $("sh_purpose").value;
+  });
   $("sheetform").addEventListener("submit", e => {
+    if (!navigator.onLine && window.rollbackQueue) {  // no signal: keep it on the phone, send it later
+      e.preventDefault();
+      const fd = new FormData(e.target); fd.set("action", e.submitter ? e.submitter.value : "log");
+      // getAttribute: the form has a button named "action", which hides the form's .action property
+      window.rollbackQueue.add(e.target.getAttribute("action"), fd, `${cur.destination.split(",")[0]} on ${$("sh_date").value}`);
+      sheet.close(); return;
+    }
     if (e.submitter) { e.submitter.disabled = true;
       const h = document.createElement("input"); h.type = "hidden"; h.name = "action"; h.value = e.submitter.value; e.target.append(h);
       e.submitter.querySelector("span").textContent = e.submitter.value === "schedule" ? "Scheduling…" : "Logging…"; }

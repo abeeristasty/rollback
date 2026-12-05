@@ -1,0 +1,22 @@
+{% extends "login.html" %}
+{% block title %}Reset password{% endblock %}
+{% block card %}
+  {% if invalid %}
+    <h1>Link not working</h1>
+    <p class="sub">{{ invalid }}</p>
+    <div class="switch"><a href="{{ url_for('forgot_password') }}">Ask for a new link</a></div>
+  {% else %}
+    <h1>Choose a new password</h1>
+    <p class="sub">For {{ email }}.</p>
+    {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="email" value="{{ email }}" autocomplete="username" hidden readonly>
+      <label for="new">New password <span class="hint">(10+ characters)</span></label>
+      <input id="new" name="new" type="password" autocomplete="new-password" required minlength="10" autofocus>
+      <label for="new2">Confirm</label>
+      <input id="new2" name="new2" type="password" autocomplete="new-password" required minlength="10">
+      <button type="submit">Save and log in</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -1,17 +1,20 @@
 import csv
+import hashlib
 import io
+import json
+import zipfile
 import os
 import secrets
 import sys
 import time
 import math
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import click
 from dotenv import load_dotenv
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
-                   session, url_for)
+                   send_from_directory, session, url_for)
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -62,6 +65,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=PRODUCTION,
     PERMANENT_SESSION_LIFETIME=timedelta(days=30),   # "Keep me logged in"
+    MAX_CONTENT_LENGTH=10 * 1024 * 1024,             # photo uploads (the browser shrinks them first)
 )
 
 APP_NAME = "Rollback"
@@ -74,12 +78,32 @@ TABS = [
     {"endpoint": "settings", "label": "Settings", "icon": "gear"},
 ]
 
+DRIVER_TABS = [
+    {"endpoint": "dashboard", "label": "Home", "icon": "home"},
+    {"endpoint": "plan", "label": "Log a trip", "icon": "map"},
+    {"endpoint": "trip_list", "label": "My trips", "icon": "list"},
+    {"endpoint": "reimbursements", "label": "Reimbursement", "icon": "file"},
+    {"endpoint": "settings", "label": "Settings", "icon": "gear"},
+]
+
 db.init_db()
 app.teardown_appcontext(db.close_db)
 
 
 def org_id() -> int:
     return auth.current_org()
+
+
+def my_driver() -> str | None:
+    """None for the owner (sees every trip); the driver's email for a driver (sees only their own)."""
+    return None if auth.is_owner() else auth.current_user()
+
+
+def my_trip(trip_id: int):
+    t = db.trip(org_id(), trip_id) or abort(404)
+    if my_driver() and t["driver"] != my_driver():
+        abort(404)
+    return t
 
 
 @app.context_processor
@@ -89,7 +113,8 @@ def portal_context():
         "app_name": APP_NAME,
         "business_name": o["name"] if o else "",
         "is_demo": bool(o and o["is_demo"]),
-        "tabs": TABS,
+        "tabs": TABS if auth.is_owner() else DRIVER_TABS,
+        "is_owner": auth.is_owner(),
         "current_user": auth.current_user(),
         "csrf_token": auth.csrf_token,
         "sources": db.SOURCES,
@@ -121,9 +146,26 @@ def csrf_protect():
         auth.check_csrf()
 
 
+@app.before_request
+def load_signed_in_user():
+    """Re-read the account on every request: a removed driver is logged out at once, and a role change applies."""
+    if not session.get("uid") or request.endpoint == "static":
+        return None
+    u = db.user(session["uid"])
+    if not u or u["disabled"]:
+        auth.log_out()
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Your session ended. Reload the page and log in."}), 401
+        flash("Your access to this business was removed. Ask the owner if that's a mistake.")
+        return redirect(url_for("login"))
+    session["role"] = u["role"] or "owner"
+    return None
+
+
 # Pages an account whose email isn't verified yet can still open.
 UNVERIFIED_OK = {"verify_pending", "verify_resend", "verify_email", "logout", "login", "signup", "healthz", "static",
-                 "legal"}
+                 "legal", "join", "forgot_password", "reset_password", "manifest", "service_worker",
+                 "apple_touch_icon", "offline"}
 
 
 @app.before_request
@@ -363,13 +405,13 @@ def logout():
 # ---------- onboarding: register the fleet by VIN ----------
 
 @app.get("/onboarding")
-@auth.login_required
+@auth.owner_required
 def onboarding():
     return render_template("onboarding.html", vehicles=db.vehicles(org_id(), include_inactive=True))
 
 
 @app.post("/onboarding/done")
-@auth.login_required
+@auth.owner_required
 def onboarding_done():
     if not db.vehicles(org_id()):
         flash("Add at least one vehicle first.")
@@ -380,7 +422,7 @@ def onboarding_done():
 
 
 @app.get("/api/vin/<raw>")
-@auth.login_required
+@auth.owner_required
 def api_vin(raw):
     v = vinlib.clean(raw)
     probs = vinlib.problems(v)
@@ -392,7 +434,7 @@ def api_vin(raw):
 
 
 @app.post("/fleet/vin")
-@auth.login_required
+@auth.owner_required
 def add_by_vin():
     back = url_for("onboarding") if request.form.get("from") == "onboarding" else url_for("vehicle_list")
     v = vinlib.clean(request.form.get("vin", ""))
@@ -452,12 +494,12 @@ def _route_icon(olat, olng, dlat, dlng, seed: int) -> dict:
             "cx": round(32 - uy * bend, 1), "cy": round(32 + ux * bend, 1)}
 
 
-def saved_routes(oid: int, limit: int = 60) -> list[dict]:
+def saved_routes(oid: int, limit: int = 60, driver: str | None = None) -> list[dict]:
     """Every distinct route the business has driven, most used first. Saved automatically:
     each logged trip with map points adds to (or creates) a route."""
     today = date.today()
     groups: dict[tuple, dict] = {}
-    for t in db.trips(oid, limit=3000):
+    for t in db.trips(oid, limit=3000, driver=driver):
         if t["dest_lat"] is None or t["origin_lat"] is None:
             continue
         rt = t["destination"].endswith(ROUND_TRIP)
@@ -485,6 +527,7 @@ def saved_routes(oid: int, limit: int = 60) -> list[dict]:
         top = max(range(7), key=lambda d: g["days"][d])
         g["usual"] = WEEKDAYS[top] if g["count"] >= 3 and g["days"][top] / g["count"] >= 0.4 else None
         g["today"] = bool(g["usual"]) and top == today.weekday()
+        g["usual_day"] = top if g["usual"] else None
         g["icon"] = _route_icon(g["origin_lat"], g["origin_lng"], g["dest_lat"], g["dest_lng"], g["trip_id"])
         g["tone"] = sum(map(ord, g["destination"])) % 6
         g.pop("days")
@@ -503,25 +546,132 @@ def _greeting() -> str:
     return "Good morning" if 5 <= h < 12 else "Good afternoon" if 12 <= h < 18 else "Good evening"
 
 
+DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def ensure_recurring(oid: int, days_ahead: int = 7) -> None:
+    """Turn each weekly rule into scheduled trips for the coming week. A date it already made a trip for,
+    even one that was cancelled, is skipped, so cancelling one week sticks."""
+    today = date.today()
+    active = {v["id"] for v in db.vehicles(oid)}
+    for r in db.recurring_rules(oid):
+        if r["vehicle_id"] not in active:
+            continue
+        days = {int(x) for x in r["weekdays"].split(",") if x.strip().isdigit()}
+        made = db.recurring_dates_made(r["id"])
+        for i in range(days_ahead):
+            d = (today + timedelta(days=i)).isoformat()
+            if date.fromisoformat(d).weekday() in days and d >= r["starts_on"] and d not in made:
+                try:
+                    db.add_trip(oid, {"vehicle_id": r["vehicle_id"], "trip_date": d, "kind": r["kind"],
+                                      "status": "planned", "miles": 0, "miles_source": "route",
+                                      "route_miles": r["route_miles"], "origin": r["origin"],
+                                      "destination": r["destination"], "origin_lat": r["origin_lat"],
+                                      "origin_lng": r["origin_lng"], "dest_lat": r["dest_lat"],
+                                      "dest_lng": r["dest_lng"], "purpose": r["purpose"], "recurring_id": r["id"]},
+                                r["driver"])
+                except Exception:  # another request made it at the same moment (unique per rule and day)
+                    pass
+
+
+def _odometer_reminders(vehicles) -> list[dict]:
+    """Which Jan 1 / Dec 31 readings to ask for now. The IRS forms need each vehicle's total miles for the year."""
+    today = date.today()
+    wanted = []
+    if today.month == 1:
+        wanted += [(today.year - 1, "end", "Dec 31"), (today.year, "start", "Jan 1")]
+    elif today.month == 12 and today.day >= 15:
+        wanted.append((today.year, "end", "Dec 31"))
+    else:
+        wanted.append((today.year, "start", "Jan 1"))
+    out = []
+    for year, which, label in wanted:
+        missing = []
+        for v in vehicles:
+            if v["placed_in_service"] and v["placed_in_service"][:4] > str(year):
+                continue
+            y = db.vehicle_year(v["id"], year)
+            if not y or y[f"{which}_odometer"] is None:
+                missing.append(v)
+        if missing:
+            out.append({"year": year, "which": which, "label": label, "vehicles": missing,
+                        "urgent": which == "end" or today.month == 1})
+    return out
+
+
 @app.get("/")
 @auth.login_required
 def dashboard():
     vs = db.vehicles(org_id())
     year = date.today().year
-    report = irs.year_report(org_id(), year)
-    totals = {k: sum(s[k] for s in report["summaries"]) for k in ("business", "commuting", "trips")}
-    money_back = sum(s["standard_deduction"] or 0 for s in report["summaries"])
+    drv = my_driver()
+    ensure_recurring(org_id())
+    year_trips = db.trips(org_id(), year=year, driver=drv)
+    if drv:  # a driver sees their own numbers
+        report = {"summaries": [], "fleet_days": [], "hvut": []}
+        totals = {"business": round(sum(t["miles"] for t in year_trips if t["kind"] == "business")),
+                  "commuting": round(sum(t["miles"] for t in year_trips if t["kind"] == "commuting")),
+                  "trips": len(year_trips)}
+        money_back = sum(irs.trip_value(t, t["vehicle_kind"]) or 0 for t in year_trips)
+    else:
+        report = irs.year_report(org_id(), year)
+        totals = {k: sum(s[k] for s in report["summaries"]) for k in ("business", "commuting", "trips")}
+        money_back = sum(s["standard_deduction"] or 0 for s in report["summaries"])
     month = date.today().strftime("%Y-%m")
-    month_trips = [t for t in db.trips(org_id(), year=year) if t["trip_date"].startswith(month)]
+    month_trips = [t for t in year_trips if t["trip_date"].startswith(month)]
     month_value = sum(irs.trip_value(t, t["vehicle_kind"]) or 0 for t in month_trips)
     o = db.org(org_id())
+    me = db.user(session["uid"])
+    rules = [dict(r, days=", ".join(DAY_ABBR[int(x)] for x in r["weekdays"].split(",") if x.strip().isdigit()))
+             for r in db.recurring_rules(org_id(), driver=drv)]
     return render_template("dashboard.html", year=year, report=report, totals=totals, money_back=money_back,
                            month_value=month_value, month_trips=len(month_trips),
-                           routes=saved_routes(org_id()), upcoming=_with_value(db.upcoming(org_id())),
-                           recent=_with_value(db.trips(org_id(), limit=5)),
+                           routes=saved_routes(org_id(), driver=drv), upcoming=_with_value(db.upcoming(org_id(), drv)),
+                           recent=_with_value(db.trips(org_id(), limit=5, driver=drv)),
                            vehicles=vs, rate=irs.rate_on(date.today().isoformat()),
-                           today=date.today().isoformat(), greeting=_greeting(),
-                           first_name=(o["owner_name"] or "").split(" ")[0])
+                           today=date.today().isoformat(), greeting=_greeting(), rules=rules,
+                           reminders=[] if drv else _odometer_reminders(vs),
+                           first_name=((me["name"] if me else "") or ("" if drv else o["owner_name"]) or "").split(" ")[0])
+
+
+@app.post("/recurring/new")
+@auth.login_required
+def new_recurring():
+    t = my_trip(request.form.get("trip_id", type=int) or 0)
+    if t["origin_lat"] is None or t["dest_lat"] is None:
+        abort(400)
+    days = sorted({int(d) for d in request.form.getlist("weekday") if d.isdigit() and 0 <= int(d) <= 6})
+    if not days:
+        flash("Pick at least one day of the week.")
+        return redirect(url_for("dashboard"))
+    vid = request.form.get("vehicle_id", type=int) or t["vehicle_id"]
+    if not db.vehicle(org_id(), vid):
+        vid = t["vehicle_id"]
+    kind = request.form.get("kind") if request.form.get("kind") in db.KINDS else t["kind"]
+    purpose = (request.form.get("purpose") or t["purpose"] or "").strip()[:500]
+    if kind == "business" and len(purpose) < 3:
+        flash("Add the business purpose first (the IRS asks for it).")
+        return redirect(url_for("dashboard"))
+    db.add_recurring(org_id(), {"vehicle_id": vid, "driver": t["driver"] if auth.is_owner() else auth.current_user(),
+                                "weekdays": ",".join(map(str, days)), "kind": kind, "purpose": purpose,
+                                "origin": t["origin"], "destination": t["destination"],
+                                "origin_lat": t["origin_lat"], "origin_lng": t["origin_lng"],
+                                "dest_lat": t["dest_lat"], "dest_lng": t["dest_lng"],
+                                "route_miles": t["route_miles"] or t["miles"], "starts_on": date.today().isoformat()})
+    flash(f"Repeats every {', '.join(DAY_ABBR[d] for d in days)}. Each one shows up under Scheduled a week ahead; "
+          "tap Log it when it's done.")
+    return redirect(url_for("dashboard"))
+
+
+@app.post("/recurring/<int:rule_id>/stop")
+@auth.login_required
+def stop_recurring(rule_id):
+    r = db.recurring_rule(org_id(), rule_id) or abort(404)
+    if my_driver() and r["driver"] != my_driver():
+        abort(404)
+    n = db.stop_recurring(org_id(), rule_id, auth.current_user(), date.today().isoformat())
+    flash("Stopped repeating." + (f" Cancelled {n} scheduled trip{'s' if n != 1 else ''}." if n else ""))
+    return redirect(url_for("dashboard"))
 
 
 # ---------- map: log in one click, or schedule ----------
@@ -578,7 +728,7 @@ def api_route():
 
 
 def _last_place():
-    rows = db.trips(org_id(), limit=1)
+    rows = db.trips(org_id(), limit=1, driver=my_driver())
     if rows and rows[0]["dest_lat"] is not None:
         t = rows[0]
         return {"label": t["destination"], "lat": t["dest_lat"], "lng": t["dest_lng"]}
@@ -598,6 +748,8 @@ def plan():
     if request.method != "POST":
         prefill = None
         src = db.trip(org_id(), request.args.get("trip", type=int) or 0)
+        if src and my_driver() and src["driver"] != my_driver():
+            src = None
         if src and src["dest_lat"] is not None and src["origin_lat"] is not None:
             rt = src["destination"].endswith(ROUND_TRIP)
             prefill = {"from": {"label": src["origin"], "lat": src["origin_lat"], "lng": src["origin_lng"]},
@@ -607,7 +759,7 @@ def plan():
                        "vehicle_id": src["vehicle_id"]}
         recent_places = []
         seen = set()
-        recent = db.trips(org_id(), limit=60)
+        recent = db.trips(org_id(), limit=60, driver=my_driver())
         # Default to the vehicle used most recently, else the first one that can use the standard rate.
         default_vehicle = recent[0]["vehicle_id"] if recent else next(
             (v["id"] for v in vs if v["kind"] in irs.STANDARD_RATE_KINDS), vs[0]["id"])
@@ -666,7 +818,10 @@ def plan():
         data["destination"] = data["destination"] + " (round trip)"
     if action == "log":
         data.update(status="completed", miles=data.get("miles") or route["miles"])
-        db.add_trip(org_id(), data, auth.current_user())
+        new_id = db.add_trip(org_id(), data, auth.current_user())
+        up = _upload()
+        if up:
+            db.add_attachment(org_id(), "receipt", up[1], up[0], auth.current_user(), trip_id=new_id, label="Receipt")
         v = db.vehicle(org_id(), vid)
         value = irs.trip_value(dict(data, status="completed"), v["kind"])
         flash(f"Logged {mi(data['miles'])} {kind} miles" + (f": {money(value)} back." if value else "."))
@@ -681,7 +836,7 @@ def plan():
 @auth.login_required
 def complete_trip(trip_id):
     """One click: a scheduled trip becomes a logged trip, using its map miles."""
-    t = db.trip(org_id(), trip_id) or abort(404)
+    t = my_trip(trip_id)
     if t["status"] == "completed":
         flash("That trip is already logged.")
         return redirect(url_for("dashboard"))
@@ -698,7 +853,7 @@ def complete_trip(trip_id):
 @auth.login_required
 def repeat_trip(trip_id):
     """One click: log the same route again, today."""
-    t = db.trip(org_id(), trip_id) or abort(404)
+    t = my_trip(trip_id)
     if t["origin_lat"] is None or t["dest_lat"] is None:
         flash("Only trips logged from the map can be repeated in one click.")
         return redirect(url_for("dashboard"))
@@ -716,7 +871,7 @@ def repeat_trip(trip_id):
 @app.post("/trips/<int:trip_id>/cancel")
 @auth.login_required
 def cancel_trip(trip_id):
-    t = db.trip(org_id(), trip_id) or abort(404)
+    t = my_trip(trip_id)
     if t["status"] == "completed":
         abort(400)
     db.delete_trip(org_id(), trip_id, auth.current_user())
@@ -816,7 +971,7 @@ def new_trip():
 @app.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])
 @auth.login_required
 def edit_trip(trip_id):
-    t = db.trip(org_id(), trip_id) or abort(404)
+    t = my_trip(trip_id)
     vs = db.vehicles(org_id(), include_inactive=True)
     if t["status"] != "completed":
         flash("That trip is scheduled, not logged yet. Log it from the dashboard.")
@@ -826,7 +981,8 @@ def edit_trip(trip_id):
         data = _trip_from_form(errors, trip_id=trip_id)
         if errors:
             return render_template("trip_form.html", vehicles=vs, form=request.form, errors=errors,
-                                   trip=t, history=db.trip_history(trip_id), last_odo={}), 400
+                                   trip=t, history=db.trip_history(trip_id), last_odo={},
+                                   receipts=db.attachments_for(org_id(), trip_id=trip_id)), 400
         data.pop("status")
         if data.get("miles_source") != "odometer":
             data.update(start_odometer=None, end_odometer=None)
@@ -836,13 +992,14 @@ def edit_trip(trip_id):
     form = dict(t)
     form["tolls_parking"] = f"{t['tolls_parking_cents'] / 100:.2f}" if t["tolls_parking_cents"] else ""
     return render_template("trip_form.html", vehicles=vs, form=form, errors=[], trip=t,
-                           history=db.trip_history(trip_id), last_odo={})
+                           history=db.trip_history(trip_id), last_odo={},
+                           receipts=db.attachments_for(org_id(), trip_id=trip_id))
 
 
 @app.post("/trips/<int:trip_id>/delete")
 @auth.login_required
 def delete_trip(trip_id):
-    t = db.trip(org_id(), trip_id) or abort(404)
+    t = my_trip(trip_id)
     db.delete_trip(org_id(), trip_id, auth.current_user())
     flash("Trip removed from the log. A copy is kept in its history.")
     return redirect(url_for("trip_list", year=t["trip_date"][:4]))
@@ -854,8 +1011,8 @@ def trip_list():
     year = _year_arg()
     vid = request.args.get("vehicle_id", "")
     vid = int(vid) if vid.isdigit() else None
-    rows = _with_value(db.trips(org_id(), year=year, vehicle_id=vid))
-    return render_template("trips.html", trips=rows, year=year, vehicle_id=vid,
+    rows = _with_value(db.trips(org_id(), year=year, vehicle_id=vid, driver=my_driver()))
+    return render_template("trips.html", trips=rows, year=year, vehicle_id=vid, clips=db.attachment_counts(org_id()),
                            vehicles=db.vehicles(org_id(), include_inactive=True),
                            edited=db.edited_trip_ids(org_id(), year),
                            total_value=sum(t["value"] or 0 for t in rows),
@@ -899,6 +1056,9 @@ def _vehicle_from_form(errors: list) -> dict:
 @auth.login_required
 def quick_vehicle():
     """Add a vehicle with just a name and type, so you can log a trip right away. The VIN can come later."""
+    if not auth.is_owner():
+        flash("Ask the account owner to add a vehicle first.")
+        return redirect(url_for("dashboard"))
     name = request.form.get("name", "").strip()[:80]
     kind = request.form.get("kind", "van")
     if not name or kind not in db.VEHICLE_KINDS:
@@ -911,18 +1071,22 @@ def quick_vehicle():
 
 
 @app.get("/fleet")
-@auth.login_required
+@auth.owner_required
 def vehicle_list():
     year = _year_arg()
     vs = db.vehicles(org_id(), include_inactive=True)
     report = irs.year_report(org_id(), year)
     miles = {s["vehicle"]["id"]: s for s in report["summaries"]}
-    return render_template("vehicles.html", vehicles=vs, year=year, summaries=miles,
+    photos: dict = {}
+    for a in db.attachments_for(org_id(), year=year):
+        if a["kind"] == "odometer":
+            photos.setdefault(a["vehicle_id"], []).append(a)
+    return render_template("vehicles.html", vehicles=vs, year=year, summaries=miles, photos=photos,
                            years={v["id"]: db.vehicle_year(v["id"], year) for v in vs}, last_odo=_odo_map(vs))
 
 
 @app.route("/fleet/new", methods=["GET", "POST"])
-@auth.login_required
+@auth.owner_required
 def new_vehicle():
     if request.method == "POST":
         errors: list[str] = []
@@ -939,7 +1103,7 @@ def new_vehicle():
 
 
 @app.route("/fleet/<int:vehicle_id>/edit", methods=["GET", "POST"])
-@auth.login_required
+@auth.owner_required
 def edit_vehicle(vehicle_id):
     v = db.vehicle(org_id(), vehicle_id) or abort(404)
     if request.method == "POST":
@@ -957,7 +1121,7 @@ def edit_vehicle(vehicle_id):
 
 
 @app.post("/fleet/<int:vehicle_id>/odometer")
-@auth.login_required
+@auth.owner_required
 def save_odometer(vehicle_id):
     db.vehicle(org_id(), vehicle_id) or abort(404)
     year = _int(request.form.get("year"), "Year", [], minimum=2000) or date.today().year
@@ -970,7 +1134,12 @@ def save_odometer(vehicle_id):
         flash(e)
     if not errors:
         db.save_vehicle_year(vehicle_id, year, start, end)
-        flash(f"Saved {year} odometer readings.")
+        up = _upload()
+        if up:
+            which = "Dec 31" if request.form.get("photo_for") == "end" else "Jan 1"
+            db.add_attachment(org_id(), "odometer", up[1], up[0], auth.current_user(), vehicle_id=vehicle_id,
+                              year=year, label=f"{which} {year} odometer")
+        flash(f"Saved {year} odometer readings" + (" and the photo." if up else "."))
     return redirect(url_for("vehicle_list", year=year) + f"#v{vehicle_id}")
 
 
@@ -987,7 +1156,7 @@ def _ai_key() -> tuple[str | None, str | None]:
 
 
 @app.get("/reports")
-@auth.login_required
+@auth.owner_required
 def reports():
     year = _year_arg()
     _, key = _ai_key()
@@ -1014,7 +1183,7 @@ def _letter_details(year: int) -> dict:
 
 
 @app.post("/reports/<int:year>/details")
-@auth.login_required
+@auth.owner_required
 def save_letter_details(year):
     if auth.is_demo_session():
         flash("The shared demo can't save letter details. Create your own account to save yours.")
@@ -1039,7 +1208,7 @@ def _report_facts(year: int, report: dict) -> tuple[dict, str]:
 
 
 @app.post("/reports/<int:year>/ai")
-@auth.login_required
+@auth.owner_required
 def generate_ai_report(year):
     provider, key = _ai_key()
     if not key:
@@ -1066,7 +1235,7 @@ def generate_ai_report(year):
 
 
 @app.get("/reports/<int:year>/package")
-@auth.login_required
+@auth.owner_required
 def report_package(year):
     ai = db.latest_ai_report(org_id(), year)
     if not ai:
@@ -1090,7 +1259,7 @@ def _log_rows(year: int, vehicle_id: int | None):
 
 
 @app.get("/reports/<int:year>/log.csv")
-@auth.login_required
+@auth.owner_required
 def log_csv(year):
     vid = request.args.get("vehicle_id", "")
     rows = _log_rows(year, int(vid) if vid.isdigit() else None)
@@ -1110,7 +1279,7 @@ def log_csv(year):
 
 
 @app.get("/reports/<int:year>/log")
-@auth.login_required
+@auth.owner_required
 def log_print(year):
     vid = request.args.get("vehicle_id", "")
     vid = int(vid) if vid.isdigit() else None
@@ -1136,7 +1305,9 @@ def settings():
         return redirect(url_for("settings"))
     if request.method == "POST":
         section = request.form.get("section")
-        if section == "business":
+        if section == "business" and not auth.is_owner():
+            flash("Only the account owner can change the business details.")
+        elif section == "business":
             name = request.form.get("name", "").strip()[:120]
             if not name:
                 flash("Business name can't be empty.")
@@ -1160,6 +1331,438 @@ def settings():
                 flash("Password changed.")
         return redirect(url_for("settings"))
     return render_template("settings.html", org=o)
+
+
+
+# ---------- team: the owner invites drivers ----------
+
+INVITE_MAX_AGE_DAYS = 14
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@app.route("/team", methods=["GET", "POST"])
+@auth.owner_required
+def team():
+    new_link = None
+    if request.method == "POST":
+        if auth.is_demo_session():
+            flash("The shared demo can't invite people. Create your own account to build a team.")
+            return redirect(url_for("team"))
+        email = request.form.get("email", "").strip().lower()
+        if not _email_ok(email):
+            flash("Enter the driver's email address.")
+        elif db.user_by_email(email):
+            flash("That email already has a Rollback account, so it can't join another business.")
+        else:
+            token = secrets.token_urlsafe(24)
+            db.create_invite(org_id(), email, _hash_token(token), auth.current_user())
+            new_link = url_for("join", token=token, _external=True)
+            sent = False
+            if mailer.enabled():
+                try:
+                    mailer.send(email, f"Join {db.org(org_id())['name']} on {APP_NAME}",
+                                f"You've been invited to log trips for {db.org(org_id())['name']} on {APP_NAME}.\n\n"
+                                f"Set your password here:\n{new_link}\n\nThe link works for {INVITE_MAX_AGE_DAYS} days.",
+                                render_template("email_invite.html", link=new_link, business=db.org(org_id())["name"]))
+                    sent = True
+                except mailer.MailError:
+                    pass
+            flash(f"Invite ready for {email}." + (" We emailed it too." if sent else " Send them the link below."))
+    members = db.org_users(org_id())
+    year = date.today().year
+    counts = {}
+    for t in db.trips(org_id(), year=year):
+        counts[t["driver"]] = counts.get(t["driver"], 0) + 1
+    return render_template("team.html", members=members, invites=db.pending_invites(org_id()), new_link=new_link,
+                           counts=counts, year=year, reset_link=session.pop("reset_link", None))
+
+
+@app.post("/team/invites/<int:invite_id>/revoke")
+@auth.owner_required
+def revoke_invite(invite_id):
+    db.revoke_invite(org_id(), invite_id)
+    flash("Invite cancelled. Its link no longer works.")
+    return redirect(url_for("team"))
+
+
+def _team_member(user_id: int):
+    u = db.user(user_id)
+    if not u or u["org_id"] != org_id() or u["role"] != "driver":
+        abort(404)
+    return u
+
+
+@app.post("/team/<int:user_id>/remove")
+@auth.owner_required
+def remove_member(user_id):
+    u = _team_member(user_id)
+    db.set_user_disabled(u["id"], True)
+    flash(f"{u['email']} can't log in anymore. Their trips stay in your log.")
+    return redirect(url_for("team"))
+
+
+@app.post("/team/<int:user_id>/restore")
+@auth.owner_required
+def restore_member(user_id):
+    u = _team_member(user_id)
+    db.set_user_disabled(u["id"], False)
+    flash(f"{u['email']} can log in again.")
+    return redirect(url_for("team"))
+
+
+@app.post("/team/<int:user_id>/reset")
+@auth.owner_required
+def reset_member(user_id):
+    u = _team_member(user_id)
+    session["reset_link"] = {"email": u["email"], "link": _reset_link(u)}
+    return redirect(url_for("team"))
+
+
+@app.route("/join/<token>", methods=["GET", "POST"])
+def join(token):
+    inv = db.invite_by_hash(_hash_token(token))
+    expired = inv and datetime.fromisoformat(inv["created_at"]) < datetime.now(timezone.utc) - timedelta(days=INVITE_MAX_AGE_DAYS)
+    if not inv or expired:
+        return render_template("join.html", invalid=True), 404
+    business = db.org(inv["org_id"])["name"]
+    errors = []
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()[:120]
+        password = request.form.get("password", "")
+        if len(password) < auth.MIN_PASSWORD:
+            errors.append(f"Use a password of at least {auth.MIN_PASSWORD} characters.")
+        if password != request.form.get("password2", ""):
+            errors.append("The two passwords don't match.")
+        if db.user_by_email(inv["email"]):
+            errors.append("That email already has an account. Log in instead.")
+        if not errors:
+            uid = db.create_user(inv["org_id"], inv["email"], auth.hash_password(password), role=inv["role"], name=name)
+            db.mark_verified(uid)  # the owner vouched for this address
+            db.accept_invite(inv["id"])
+            auth.log_in(db.user(uid), remember=True)
+            flash(f"Welcome to {business}. Log trips here and they go straight into the business's records.")
+            return redirect(url_for("dashboard"))
+    return render_template("join.html", invite=inv, business=business, errors=errors,
+                           signed_in_as=auth.current_user())
+
+
+# ---------- forgotten passwords ----------
+
+RESET_MAX_AGE = 24 * 3600
+
+
+def _reset_signer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(app.secret_key, salt="rollback-reset-password")
+
+
+def _reset_link(u) -> str:
+    # Tied to the current password hash: once the password changes, the link stops working.
+    token = _reset_signer().dumps({"uid": u["id"], "v": u["password_hash"][-16:]})
+    return url_for("reset_password", token=token, _external=True)
+
+
+@app.route("/forgot", methods=["GET", "POST"])
+def forgot_password():
+    sent = False
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        if auth.over_limit("forgot", 5):
+            flash("Too many requests. Wait 10 minutes and try again.")
+        else:
+            u = db.user_by_email(email) if _email_ok(email) else None
+            if u and not u["disabled"] and mailer.enabled():
+                link = _reset_link(u)
+                try:
+                    mailer.send(u["email"], f"Reset your {APP_NAME} password",
+                                f"Set a new password here:\n{link}\n\nThe link works for 24 hours, once. "
+                                "If you didn't ask for this, ignore this email.",
+                                render_template("email_reset.html", link=link))
+                except mailer.MailError:
+                    pass
+            sent = True  # same answer whether or not the address has an account
+    return render_template("forgot.html", sent=sent, email_on=mailer.enabled())
+
+
+@app.route("/reset/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    try:
+        data = _reset_signer().loads(token, max_age=RESET_MAX_AGE)
+    except SignatureExpired:
+        return render_template("reset.html", invalid="That link has expired. Ask for a new one."), 400
+    except BadSignature:
+        abort(404)
+    u = db.user(int(data.get("uid", 0)))
+    if not u or u["password_hash"][-16:] != data.get("v") or u["disabled"]:
+        return render_template("reset.html", invalid="That link was already used. Ask for a new one."), 400
+    errors = []
+    if request.method == "POST":
+        new = request.form.get("new", "")
+        if len(new) < auth.MIN_PASSWORD:
+            errors.append(f"Use a password of at least {auth.MIN_PASSWORD} characters.")
+        elif new != request.form.get("new2", ""):
+            errors.append("The two passwords don't match.")
+        else:
+            db.set_password(u["id"], auth.hash_password(new))
+            db.mark_verified(u["id"])  # they proved they hold the link
+            auth.log_in(db.user(u["id"]), remember=True)
+            flash("Password changed. You're logged in.")
+            return redirect(url_for("dashboard"))
+    return render_template("reset.html", email=u["email"], errors=errors)
+
+
+# ---------- photos: receipts on trips, odometer readings on vehicles ----------
+
+MAX_UPLOAD = 8 * 1024 * 1024
+
+
+def _sniff(data: bytes) -> str | None:
+    """Content type from the file's first bytes; anything else is refused (no SVG, no HTML)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:8] == b"ftyp" and data[8:12] in (b"heic", b"heix", b"mif1", b"msf1", b"heif"):
+        return "image/heic"
+    if data[:5] == b"%PDF-":
+        return "application/pdf"
+    return None
+
+
+def _upload(field: str = "photo") -> tuple[bytes, str] | None:
+    """(bytes, content type) of an uploaded photo, None if there's none. Flashes and returns None if it's refused."""
+    f = request.files.get(field)
+    if not f or not f.filename:
+        return None
+    data = f.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        flash("That file is too big (8 MB at most).")
+        return None
+    ctype = _sniff(data)
+    if not ctype:
+        flash("Upload a photo (JPEG, PNG, WebP or HEIC) or a PDF.")
+        return None
+    return data, ctype
+
+
+@app.errorhandler(413)
+def too_large(_e):
+    flash("That file is too big (8 MB at most).")
+    return redirect(request.referrer or url_for("dashboard"))
+
+
+@app.post("/trips/<int:trip_id>/attachments")
+@auth.login_required
+def add_receipt(trip_id):
+    t = my_trip(trip_id)
+    up = _upload()
+    if up:
+        db.add_attachment(org_id(), "receipt", up[1], up[0], auth.current_user(), trip_id=t["id"],
+                          label=request.form.get("label", "").strip()[:80] or "Receipt")
+        flash("Receipt saved with the trip.")
+    elif not request.files.get("photo") or not request.files["photo"].filename:
+        flash("Choose a photo of the receipt first.")
+    return redirect(url_for("edit_trip", trip_id=t["id"]) + "#receipts")
+
+
+def _my_attachment(att_id: int):
+    a = db.attachment(org_id(), att_id) or abort(404)
+    if my_driver():  # drivers reach only receipts on their own trips
+        t = db.trip(org_id(), a["trip_id"]) if a["trip_id"] else None
+        if not t or t["driver"] != my_driver():
+            abort(404)
+    return a
+
+
+@app.get("/files/<int:att_id>")
+@auth.login_required
+def file_view(att_id):
+    a = _my_attachment(att_id)
+    ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic",
+           "application/pdf": "pdf"}.get(a["content_type"], "bin")
+    resp = Response(bytes(a["data"]), mimetype=a["content_type"])
+    resp.headers["Content-Disposition"] = f'inline; filename="{a["kind"]}-{a["id"]}.{ext}"'
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+@app.post("/files/<int:att_id>/delete")
+@auth.login_required
+def file_delete(att_id):
+    a = _my_attachment(att_id)
+    db.delete_attachment(org_id(), a["id"])
+    flash("Photo removed.")
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("dashboard"))
+
+
+# ---------- reimbursement statements (per driver, per month) ----------
+
+@app.get("/reimbursements")
+@auth.login_required
+def reimbursements():
+    today = date.today()
+    month = request.args.get("month") or today.strftime("%Y-%m")
+    try:
+        first = date.fromisoformat(month + "-01")
+    except ValueError:
+        abort(400)
+    if auth.is_owner():
+        drivers = sorted(set(db.trip_drivers(org_id())) | {u["email"] for u in db.org_users(org_id())})
+        driver = request.args.get("driver") or (drivers[0] if drivers else auth.current_user())
+    else:
+        drivers = [auth.current_user()]
+        driver = auth.current_user()
+    rows, skipped = [], 0
+    for t in reversed(db.trips(org_id(), driver=driver, month=month)):
+        if t["kind"] != "business":
+            continue
+        value = irs.trip_value(t, t["vehicle_kind"])
+        if value is None:
+            skipped += 1
+            continue
+        rows.append(dict(t, value=value, rate=irs.rate_on(t["trip_date"])))
+    names = {u["email"]: u["name"] for u in db.org_users(org_id())}
+    months = [(first.replace(day=1) - timedelta(days=31 * i)).strftime("%Y-%m") for i in range(-1, 12)]
+    return render_template("reimbursement.html", rows=rows, skipped=skipped, month=month, first=first,
+                           driver=driver, driver_name=names.get(driver, ""), drivers=drivers,
+                           months=sorted(set(months), reverse=True), org=db.org(org_id()),
+                           total=round(sum(r["value"] for r in rows), 2),
+                           miles=round(sum(r["miles"] for r in rows), 1),
+                           printed=today.isoformat())
+
+
+# ---------- your data: export everything, delete the account ----------
+
+def _csv_bytes(header: list[str], rows) -> bytes:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    for r in rows:
+        w.writerow(r)
+    return buf.getvalue().encode()
+
+
+TRIP_EXPORT = ["id", "trip_date", "vehicle_name", "driver", "kind", "status", "miles", "miles_source", "route_miles",
+               "start_odometer", "end_odometer", "origin", "destination", "purpose", "tolls_parking_cents",
+               "created_at", "updated_at", "completed_at"]
+
+
+@app.get("/settings/export")
+@auth.login_required
+def export_data():
+    drv = my_driver()
+    trips = db.trips(org_id(), status=None, driver=drv)
+    stamp = date.today().isoformat()
+    if drv:  # a driver downloads their own trips
+        data = _csv_bytes(TRIP_EXPORT, ([t[c] for c in TRIP_EXPORT] for t in trips))
+        return Response(data, mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="my-trips-{stamp}.csv"'})
+    buf = io.BytesIO()
+    o = db.org(org_id())
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("trips.csv", _csv_bytes(TRIP_EXPORT, ([t[c] for c in TRIP_EXPORT] for t in trips)))
+        hist = []
+        for t in trips:
+            for h in db.trip_history(t["id"]):
+                hist.append([t["id"], h["changed_at"], h["changed_by"], h["action"], h["before"]])
+        z.writestr("trip_history.csv", _csv_bytes(["trip_id", "changed_at", "changed_by", "action", "before_json"], hist))
+        vs = db.vehicles(org_id(), include_inactive=True)
+        vcols = ["id", "name", "vin", "make", "model", "model_year", "kind", "plate", "gross_weight_lbs",
+                 "placed_in_service", "active"]
+        z.writestr("vehicles.csv", _csv_bytes(vcols, ([v[c] for c in vcols] for v in vs)))
+        odo = []
+        for v in vs:
+            for y in db.q("SELECT * FROM vehicle_years WHERE vehicle_id = ? ORDER BY year", (v["id"],)):
+                odo.append([v["name"], y["year"], y["start_odometer"], y["end_odometer"]])
+        z.writestr("odometer_readings.csv", _csv_bytes(["vehicle", "year", "jan_1", "dec_31"], odo))
+        z.writestr("team.csv", _csv_bytes(["email", "name", "role", "removed", "created_at", "last_login_at"],
+                                          ([u["email"], u["name"], u["role"], u["disabled"], u["created_at"],
+                                            u["last_login_at"]] for u in db.org_users(org_id()))))
+        details = {y: db.report_details(org_id(), y) for y in range(date.today().year - 5, date.today().year + 1)}
+        z.writestr("letter_details.json", json.dumps({y: d for y, d in details.items() if any(d.values())}, indent=1))
+        z.writestr("business.json", json.dumps({k: o[k] for k in ("name", "legal_name", "owner_name", "address",
+                                                                   "created_at")}, indent=1))
+        index = []
+        for a in db.all_attachments(org_id()):
+            ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic",
+                   "application/pdf": "pdf"}.get(a["content_type"], "bin")
+            name = f"photos/{a['kind']}-{a['id']}.{ext}"
+            z.writestr(name, bytes(a["data"]))
+            index.append([name, a["kind"], a["trip_id"], a["vehicle_id"], a["year"], a["label"], a["created_at"]])
+        z.writestr("photos.csv", _csv_bytes(["file", "kind", "trip_id", "vehicle_id", "year", "label", "created_at"],
+                                            index))
+    return Response(buf.getvalue(), mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="rollback-export-{stamp}.zip"'})
+
+
+@app.post("/settings/delete")
+@auth.login_required
+def delete_account():
+    if auth.is_demo_session():
+        flash("The shared demo can't be deleted.")
+        return redirect(url_for("settings"))
+    user = auth.verify(auth.current_user(), request.form.get("password", ""))
+    if not user:
+        flash("Your password is wrong, so nothing was deleted.")
+        return redirect(url_for("settings") + "#delete")
+    if not auth.is_owner():
+        db.delete_user(user["id"])
+        auth.log_out()
+        flash("Your login was deleted. The trips you logged stay in the business's records.")
+        return redirect(url_for("login"))
+    o = db.org(org_id())
+    if request.form.get("confirm", "").strip() != o["name"]:
+        flash("Type the business name exactly to confirm. Nothing was deleted.")
+        return redirect(url_for("settings") + "#delete")
+    db.delete_org(o["id"])
+    auth.log_out()
+    flash(f"{o['name']} and everything in it were deleted.")
+    return redirect(url_for("login"))
+
+
+# ---------- installable app (home-screen icon, works offline) ----------
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    data = {
+        "name": APP_NAME, "short_name": APP_NAME, "id": "/", "start_url": "/?source=app", "scope": "/",
+        "display": "standalone", "background_color": "#0a0a0a", "theme_color": "#0a0a0a",
+        "description": "Log business miles in one tap and get IRS-ready records.",
+        "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                  {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                  {"src": "/static/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
+                   "purpose": "maskable"}],
+        "shortcuts": [{"name": "Log a trip", "url": "/log", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]},
+                      {"name": "My trips", "url": "/trips", "icons": [{"src": "/static/icon-192.png", "sizes": "192x192"}]}],
+    }
+    return Response(json.dumps(data), mimetype="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    resp = send_from_directory(STATIC_DIR, "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-precomposed.png")
+def apple_touch_icon():
+    return send_from_directory(STATIC_DIR, "apple-touch-icon.png")
+
+
+@app.get("/offline")
+def offline():
+    return render_template("offline.html")
 
 
 @app.get("/legal")

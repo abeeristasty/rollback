@@ -1,0 +1,21 @@
+{% extends "login.html" %}
+{% block title %}Forgot password{% endblock %}
+{% block card %}
+  <h1>Forgot your password?</h1>
+  {% if sent and email_on %}
+    <p class="sub">If that email has an account, a reset link is on its way. It works once, for 24 hours. Check spam if it doesn't arrive.</p>
+  {% elif sent %}
+    <p class="sub">This site can't send email yet, so the link can't be emailed.</p>
+    <div class="note">Drivers: ask the business owner for a reset link (Team → Reset link). Owners: contact whoever runs this site.</div>
+  {% else %}
+    <p class="sub">Enter your email and we'll send a link to set a new password.</p>
+    {% if not email_on %}<div class="note">Email isn't set up on this site yet. Drivers can ask the business owner for a reset link instead.</div>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required autofocus>
+      <button type="submit">Send reset link</button>
+    </form>
+  {% endif %}
+  <div class="switch"><a href="{{ url_for('login') }}">Back to log in</a></div>
+{% endblock %}

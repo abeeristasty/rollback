@@ -38,14 +38,20 @@
     </div>
     {% if s %}<div style="display:flex;justify-content:space-between;margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--line)">
       <span class="small">{{ "{:,}".format(s.business) }} business mi in {{ year }}</span><b class="money small">{{ s.standard_deduction|money }}</b></div>{% endif %}
-    <form method="post" action="{{ url_for('save_odometer', vehicle_id=v.id) }}" style="display:flex;gap:0.5rem;align-items:end;margin-top:0.8rem">
+    <form method="post" action="{{ url_for('save_odometer', vehicle_id=v.id) }}" enctype="multipart/form-data" style="display:flex;gap:0.5rem;align-items:end;margin-top:0.8rem;flex-wrap:wrap">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="year" value="{{ year }}">
       <div style="flex:1"><label class="tiny muted" for="s{{ v.id }}">Jan 1, {{ year }}</label>
         <input id="s{{ v.id }}" name="start_odometer" type="text" inputmode="numeric" placeholder="odometer" value="{{ y.start_odometer if y and y.start_odometer is not none else '' }}"></div>
       <div style="flex:1"><label class="tiny muted" for="e{{ v.id }}">Dec 31, {{ year }}</label>
         <input id="e{{ v.id }}" name="end_odometer" type="text" inputmode="numeric" placeholder="odometer" value="{{ y.end_odometer if y and y.end_odometer is not none else '' }}"></div>
       <button class="btn small ghost" type="submit" style="height:42px">Save</button>
+      <details style="flex-basis:100%"><summary>Add a photo of the odometer</summary>
+        <div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.5rem;flex-wrap:wrap">
+          <select name="photo_for" style="width:auto"><option value="start">Jan 1 reading</option><option value="end" {{ "selected" if y and y.start_odometer is not none }}>Dec 31 reading</option></select>
+          <input type="file" name="photo" accept="image/*" capture="environment" data-shrink style="flex:1;min-width:10rem">
+        </div></details>
     </form>
+    {% if photos.get(v.id) %}<div class="small" style="margin-top:0.5rem">📷 {% for a in photos[v.id] %}<a href="{{ url_for('file_view', att_id=a.id) }}" target="_blank">{{ a.label }}</a>{{ " · " if not loop.last }}{% endfor %}</div>{% endif %}
   </div>
 {% else %}
   <div class="card muted">No vehicles yet. Add one by VIN above.</div>
