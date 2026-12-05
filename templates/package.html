@@ -33,6 +33,7 @@
     <button onclick="window.print()">Print / Save as PDF</button>
   </div>
   {% set c = ai.content %}
+  {% if c._sample %}<div class="flag screen">Sample report for the demo, written from the demo's figures without AI. In your own account, Rollback writes this with AI from your records. This note doesn't print.</div>{% endif %}
   {% if c._unverified %}
     <div class="flag screen"><b>Check before mailing:</b> the AI's text mentions figures that don't match {{ app_name }}'s numbers: {{ c._unverified|join(", ") }}. The tables are correct; edit or regenerate the text.</div>
   {% endif %}

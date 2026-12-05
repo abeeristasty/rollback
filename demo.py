@@ -5,12 +5,17 @@ DEMO_MODE is on). Everything in it is made up: the VINs are valid-format sample 
 and the places and road miles are real New Jersey locations.
 """
 
+import hashlib
 import random
 import secrets
+import struct
+import zlib
 from datetime import date, timedelta
 
+import ai_report
 import auth
 import db
+import irs
 
 DEV_EMAIL = "dev@rollback.test"
 ORG_NAME = "Demo Logistics (sample data)"
@@ -67,6 +72,7 @@ def ensure_demo(password: str | None = None) -> dict:
     if existing:
         if password:
             db.set_password(existing["id"], auth.hash_password(password))
+        _ensure_extras(existing["org_id"])
         return existing
     password = password or secrets.token_urlsafe(12)
     org_id = db.create_org(ORG_NAME, is_demo=True)
@@ -122,7 +128,152 @@ def ensure_demo(password: str | None = None) -> dict:
                                  origin_lat=a[1], origin_lng=a[2], dest_lat=b[1], dest_lng=b[2],
                                  purpose=PURPOSES[stop].format(c="Summit Office Supply")), DEV_EMAIL)
     db.update_org(org_id, onboarded=1)
+    _ensure_extras(org_id)
     return db.user_by_email(DEV_EMAIL)
+
+
+# ---------- everything else, so every page of the demo has something on it ----------
+
+DRIVERS = [  # (name, email, vehicle they drive)
+    ("Maria Lopez", "maria@rollback.test", "Transit 1"),
+    ("Jordan Kim", "jordan@rollback.test", "ProMaster"),
+    ("Sam Rivera", "sam@rollback.test", "Express"),
+    ("Chris Ward", "chris@rollback.test", "Cascadia"),
+]
+PENDING = ("Taylor Brooks", "taylor@rollback.test")
+INVITED = "alex@rollback.test"
+
+
+def _ensure_extras(org_id: int) -> None:
+    """Add drivers, a join request, an invite, weekly repeats, photos, letter details and a sample
+    IRS report. Runs once per demo business (older demos get it on the next demo login)."""
+    if any(u["role"] == "driver" for u in db.org_users(org_id)):
+        return
+    vehicles = {v["name"]: v for v in db.vehicles(org_id, include_inactive=True)}
+    unusable = auth.hash_password(secrets.token_urlsafe(24))  # nobody logs in as these
+    for name, email, vehicle in DRIVERS:
+        if db.user_by_email(email):
+            continue
+        uid = db.create_user(org_id, email, unusable, role="driver", name=name)
+        db.mark_verified(uid)
+        db.touch_login(uid)
+        if vehicle in vehicles:  # their vehicle's trips are theirs
+            db.run("UPDATE trips SET driver = ? WHERE org_id = ? AND vehicle_id = ?",
+                   (email, org_id, vehicles[vehicle]["id"]))
+    if not db.user_by_email(PENDING[1]):
+        uid = db.create_user(org_id, PENDING[1], unusable, role="driver", name=PENDING[0], approved=False)
+        db.mark_verified(uid)
+    db.create_invite(org_id, INVITED, hashlib.sha256(secrets.token_bytes(32)).hexdigest(), DEV_EMAIL)
+
+    today = date.today()
+    starts = today.isoformat()
+    for vehicle, driver, stop, days in (("Transit 1", "maria@rollback.test", "edison", "0,2,4"),
+                                        ("ProMaster", "jordan@rollback.test", "port", "1,3")):
+        if vehicle not in vehicles:
+            continue
+        a, b = PLACES["depot"], PLACES[stop]
+        db.add_recurring(org_id, {"vehicle_id": vehicles[vehicle]["id"], "driver": driver, "weekdays": days,
+                                  "kind": "business", "purpose": PURPOSES[stop].format(c="Summit Office Supply"),
+                                  "origin": a[0], "destination": b[0], "origin_lat": a[1], "origin_lng": a[2],
+                                  "dest_lat": b[1], "dest_lng": b[2], "route_miles": LEG_MILES[stop],
+                                  "starts_on": starts})
+
+    # Receipt photos on the most recent trips with tolls, and Jan 1 odometer photos.
+    with_tolls = [t for t in db.trips(org_id, limit=400) if t["tolls_parking_cents"]][:6]
+    for t in with_tolls:
+        db.add_attachment(org_id, "receipt", "image/png", _receipt_png(t["tolls_parking_cents"]), t["driver"],
+                          trip_id=t["id"], label="Toll receipt")
+    for name in ("Transit 1", "ProMaster"):
+        if name in vehicles:
+            db.add_attachment(org_id, "odometer", "image/png", _odometer_png(), DEV_EMAIL,
+                              vehicle_id=vehicles[name]["id"], year=today.year, label=f"Jan 1 {today.year} odometer")
+
+    db.save_report_details(org_id, today.year, {
+        "taxpayer_id": "XX-XXX1234 (sample)", "notice_number": "CP2000 (sample)",
+        "notice_date": (today - timedelta(days=30)).isoformat(),
+        "irs_address": "Internal Revenue Service\n(sample address from the notice)",
+        "signer_name": "Sample Owner", "signer_title": "Owner", "sign_date": today.isoformat()})
+    _sample_report(org_id, today.year)
+
+
+def _sample_report(org_id: int, year: int) -> None:
+    """A written IRS package for the demo, built from the real fact sheet (no AI call)."""
+    report = irs.year_report(org_id, year)
+    if not report["trip_count"]:
+        return
+    facts = ai_report.build_facts(db.org(org_id), report, db.trips(org_id, year=year), irs.rate_periods(year))
+    f = facts
+    content = {
+        "cover_letter": (
+            "Internal Revenue Service\n[Address from your IRS notice]\n\n"
+            f"Re: Tax year {f['tax_year']}, car and truck expenses (Schedule C, line 9). Taxpayer ID [Taxpayer ID]. "
+            "Notice [IRS notice number] dated [IRS notice date].\n\n"
+            f"Enclosed are the vehicle mileage records of {f['business_name']} for {f['tax_year']}, in response to "
+            "your notice. The records show each business trip with its date, destination, business purpose and "
+            f"miles. In total they show {f['total_business_miles']} business miles and a standard mileage amount "
+            f"of {f['total_standard_mileage_amount']}.\n\n"
+            "Please contact us if you need anything further.\n\n[Name]\n[Title]\n[Date]"),
+        "summary": (
+            f"{f['business_name']} logged {f['trips_logged']} trips in {f['tax_year']} across "
+            f"{len(f['vehicles'])} vehicles, for {f['total_business_miles']} business miles. At the IRS standard "
+            f"mileage rates for the year, plus tolls and parking, that comes to {f['total_standard_mileage_amount']}."),
+        "methodology": (
+            "Trips were recorded in Rollback as they were driven. "
+            f"{f['trips_logged_on_the_day_driven']} were logged on the day driven. Miles come from odometer "
+            "readings or the driving route between the start and end points, and every business trip records its "
+            "purpose. Edits are kept with their earlier versions."),
+        "vehicle_notes": [
+            {"vehicle": v["vehicle"],
+             "note": (f"{v['business_miles']} business miles, {v['business_use_percent']} business use; "
+                      f"standard mileage amount {v['standard_mileage_amount']}.")}
+            for v in f["vehicles"]],
+        "records_statement": ("The attached log is our record of business use of these vehicles, kept at the time "
+                              "of each trip.\n\n[Name]\n[Date]"),
+        "_sample": True,
+    }
+    content["_unverified"] = ai_report.check_numbers(content, facts)
+    content["_facts"] = ai_report.facts_hash(facts)
+    db.save_ai_report(org_id, year, "sample", "sample report (no AI used)", content, DEV_EMAIL)
+
+
+# ---------- small generated images (no image library needed) ----------
+
+def _png(width: int, height: int, pixel) -> bytes:
+    """Grayscale PNG from pixel(x, y) -> 0..255."""
+    raw = b"".join(b"\x00" + bytes(pixel(x, y) for x in range(width)) for y in range(height))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def _receipt_png(cents: int) -> bytes:
+    """A paper receipt: a header band, text-like lines, a dashed rule and a bold total."""
+    rng = random.Random(cents)
+    lines = [(40 + i * 22, rng.randint(90, 220)) for i in range(6)]
+    def px(x, y):
+        if 14 <= y <= 30 and 50 <= x <= 190:
+            return 40
+        for top, length in lines:
+            if top <= y <= top + 7 and 20 <= x <= 20 + length:
+                return 120
+        if y == 186 and (x // 6) % 2 == 0:
+            return 150
+        if 200 <= y <= 214 and 140 <= x <= 220:
+            return 20
+        return 250 if (x + y) % 97 else 238
+    return _png(240, 230, px)
+
+
+def _odometer_png() -> bytes:
+    """A dashboard odometer: a dark panel with six bright digit cells."""
+    def px(x, y):
+        if 40 <= y <= 80:
+            cell = (x - 20) // 34
+            if 0 <= cell < 6 and 4 <= (x - 20) % 34 <= 28:
+                return 235 if (y - 40) % 20 > 3 else 200
+        return 28 + (y // 12) % 2 * 6
+    return _png(244, 120, px)
 
 
 def _trip(rows, vid, d, kind, a, b, miles, odo, purpose, rng, tolls=0.0) -> int:

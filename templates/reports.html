@@ -36,7 +36,10 @@
     </ul>
   </div>
   <div>
-    {% if ai_ready and up_to_date %}
+    {% if is_demo and ai %}
+      <a class="btn big block" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the sample {{ year }} report</a>
+      <div class="meta">The demo shows a sample. In your own account, this writes a fresh report with AI in about 20 seconds.</div>
+    {% elif ai_ready and up_to_date %}
       <a class="btn big block" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the {{ year }} report</a>
       <div class="meta">Up to date with your trips, so it opens instantly.</div>
       <form method="post" action="{{ url_for('generate_ai_report', year=year) }}" id="genform" style="margin-top:0.5rem">
@@ -54,7 +57,7 @@
       <button class="btn big block" type="button" disabled><svg class="i"><use href="#i-spark"/></svg>Generate {{ year }} report</button>
       <div class="meta">AI reports aren't available right now.</div>
     {% endif %}
-    {% if ai and not up_to_date %}
+    {% if ai and not up_to_date and not is_demo %}
       <a class="btn ghost block" style="margin-top:0.6rem" href="{{ url_for('report_package', year=year) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Open the last report</a>
       <div class="meta">Last written {{ ai.created_at[:16].replace("T", " ") }} UTC</div>
     {% endif %}
