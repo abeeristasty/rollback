@@ -8,10 +8,13 @@
 <style>
   main { max-width: none; }
   .planner { display: grid; grid-template-columns: 400px 1fr; gap: 1rem; align-items: start; }
-  @media (max-width: 1000px) { .planner { grid-template-columns: 1fr; } .mapwrap { order: -1; } }
+  /* Unfolded iPhone Duo and iPad portrait: form and map side by side, map as tall as the screen allows */
+  @media (max-width: 1000px) { .planner { grid-template-columns: minmax(300px, 360px) 1fr; } }
+  @media (max-width: 760px) { .planner { grid-template-columns: 1fr; } .mapwrap { order: -1; } }
   .mapwrap { position: sticky; top: 1.5rem; }
   #map { height: calc(100vh - 7rem); min-height: 520px; border-radius: 18px; border: 1px solid var(--line); background: #f2f2f2; }
-  @media (max-width: 1000px) { .mapwrap { position: static; } #map { height: 300px; min-height: 0; } }
+  @media (max-width: 1000px) { #map { height: calc(100vh - 11rem); min-height: 420px; } }
+  @media (max-width: 760px) { .mapwrap { position: static; } #map { height: 300px; min-height: 0; } }
   /* Sleek black-and-white map: grayscale OpenStreetMap tiles */
   .leaflet-tile { filter: grayscale(1) contrast(1.08) brightness(1.04); }
   .leaflet-container { font: inherit; }
