@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mileage reimbursement · {{ first.strftime("%B %Y") }} · {{ driver_name or driver }}</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font: 13px/1.45 system-ui, -apple-system, sans-serif; color: #111; margin: 0 auto; padding: 1.5rem; max-width: 960px; }
+    .bar { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; background: #f4f4f4; border-radius: 12px; padding: 0.7rem 0.9rem; margin-bottom: 1.4rem; }
+    .bar select, .bar button, .bar a { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #ccc; background: #fff; color: #111; text-decoration: none; }
+    .bar button.primary { background: #111; color: #fff; border-color: #111; }
+    .bar .note { color: #666; font-size: 12px; flex-basis: 100%; }
+    h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+    .meta { color: #444; margin: 0.3rem 0 1.2rem; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; margin-bottom: 1.2rem; }
+    .grid div { border: 1px solid #ddd; border-radius: 10px; padding: 0.6rem 0.8rem; }
+    .grid b { display: block; font-size: 20px; letter-spacing: -0.02em; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #ddd; padding: 6px 6px; text-align: left; vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #555; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid #111; }
+    .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2.5rem; }
+    .sig div { border-top: 1px solid #333; padding-top: 0.3rem; color: #444; }
+    .small { color: #555; font-size: 12px; }
+    @media print { .bar { display: none; } body { padding: 0.3in; max-width: none; } }
+  </style>
+</head>
+<body>
+  <form class="bar" method="get">
+    <a href="{{ url_for('dashboard') }}">← Back</a>
+    <select name="month" onchange="this.form.submit()" aria-label="Month">
+      {% for m in months %}<option value="{{ m }}" {{ "selected" if m == month }}>{{ m }}</option>{% endfor %}
+    </select>
+    {% if is_owner %}
+    <select name="driver" onchange="this.form.submit()" aria-label="Driver">
+      {% for d in drivers %}<option value="{{ d }}" {{ "selected" if d == driver }}>{{ d }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <button class="primary" type="button" onclick="window.print()">Print / Save as PDF</button>
+    <span class="note">Business trips at the IRS standard mileage rate, plus tolls and parking. Records only, not tax advice (this bar doesn't print). <a href="{{ url_for('legal') }}" style="border:0;padding:0;background:none;text-decoration:underline">Disclaimer</a></span>
+  </form>
+
+  <h1>Mileage reimbursement · {{ first.strftime("%B %Y") }}</h1>
+  <div class="meta">{{ org.legal_name or org.name }} · {{ driver_name ~ " · " if driver_name }}{{ driver }} · prepared {{ printed }}</div>
+
+  <div class="grid">
+    <div><span class="small">Amount</span><b>{{ total|money }}</b></div>
+    <div><span class="small">Business miles</span><b>{{ miles|mi }}</b></div>
+    <div><span class="small">Trips</span><b>{{ rows|length }}</b></div>
+  </div>
+
+  {% if rows %}
+  <div style="overflow-x:auto">
+  <table style="min-width:640px">
+    <thead><tr><th>Date</th><th>From → to</th><th>Business purpose</th><th>Vehicle</th><th class="num">Miles</th><th class="num">Rate</th><th class="num">Tolls/parking</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td style="white-space:nowrap">{{ r.trip_date }}</td><td>{{ r.origin|short }} → {{ r.destination|short }}</td><td>{{ r.purpose }}</td><td>{{ r.vehicle_name }}</td>
+        <td class="num">{{ r.miles|mi }}</td><td class="num">{{ "%.1f"|format(r.rate * 100) }}¢</td>
+        <td class="num">{{ (r.tolls_parking_cents / 100)|money if r.tolls_parking_cents else "" }}</td><td class="num">{{ r.value|money }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="4">Total</td><td class="num">{{ miles|mi }}</td><td></td><td></td><td class="num">{{ total|money }}</td></tr></tfoot>
+  </table>
+  </div>
+  {% else %}
+    <p>No business trips logged for {{ driver }} in {{ first.strftime("%B %Y") }}.</p>
+  {% endif %}
+  {% if skipped %}<p class="small">{{ skipped }} business trip{{ "s" if skipped != 1 }} in a heavy truck {{ "aren't" if skipped != 1 else "isn't" }} included: the standard mileage rate doesn't apply to them.</p>{% endif %}
+
+  <div class="sig"><div>Employee signature and date</div><div>Approved by (name, signature, date)</div></div>
+</body>
+</html>

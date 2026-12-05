@@ -7,7 +7,7 @@ import os
 import secrets
 import time
 
-from flask import abort, jsonify, make_response, redirect, request, session, url_for
+from flask import abort, flash, jsonify, make_response, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
@@ -32,7 +32,8 @@ def verify(email: str, password: str):
     if user is None:
         check_password_hash(_DUMMY_HASH, password)
         return None
-    return user if check_password_hash(user["password_hash"], password) else None
+    ok = check_password_hash(user["password_hash"], password)
+    return user if ok and not user["disabled"] else None
 
 
 # ---------- throttling ----------
@@ -63,6 +64,14 @@ def record_failure(email: str) -> None:
         _failures.setdefault(key, []).append(time.time())
 
 
+def over_limit(action: str, limit: int) -> bool:
+    """Counts one use of an action (e.g. "forgot") from this IP; True once it passes the limit in the window."""
+    key = f"{action}:{_client_ip()}"
+    over = _recent(key) >= limit
+    _failures.setdefault(key, []).append(time.time())
+    return over
+
+
 def clear_failures() -> None:
     _failures.pop("ip:" + _client_ip(), None)
 
@@ -78,7 +87,31 @@ def log_in(user, remember: bool = True) -> None:
     session["org"] = user["org_id"]
     session["csrf"] = secrets.token_urlsafe(32)
     session["demo"] = bool(db.org(user["org_id"])["is_demo"])
+    session["role"] = user["role"] or "owner"
     db.touch_login(user["id"])
+
+
+def role() -> str:
+    return session.get("role") or "owner"
+
+
+def is_owner() -> bool:
+    return role() != "driver"
+
+
+def owner_required(view):
+    """Pages only the business owner uses (fleet setup, reports, team, account)."""
+    @functools.wraps(view)
+    def wrapped(*args, **kwargs):
+        if not (current_user() and current_org()):
+            return login_required(view)(*args, **kwargs)
+        if not is_owner():
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Only the account owner can do that."}), 403
+            flash("Only the account owner can open that page.")
+            return redirect(url_for("dashboard"))
+        return view(*args, **kwargs)
+    return wrapped
 
 
 def is_demo_session() -> bool:

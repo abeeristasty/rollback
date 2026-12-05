@@ -69,6 +69,32 @@
   </form>
 
   {% if trip %}
+    <h2 id="receipts">Receipts</h2>
+    <div class="card">
+      <p class="small muted" style="margin:0 0 0.8rem">Photos of toll, parking or other receipts for this trip. They're kept with your records and included in the export.</p>
+      {% if receipts %}
+      <div class="thumbs">
+        {% for a in receipts %}
+          <div class="thumb">
+            {% if a.content_type.startswith("image/") and a.content_type != "image/heic" %}
+              <a href="{{ url_for('file_view', att_id=a.id) }}" target="_blank"><img src="{{ url_for('file_view', att_id=a.id) }}" alt="{{ a.label }}" loading="lazy"></a>
+            {% else %}
+              <a class="doc" href="{{ url_for('file_view', att_id=a.id) }}" target="_blank">{{ "PDF" if a.content_type == "application/pdf" else "Photo" }}</a>
+            {% endif %}
+            <form method="post" action="{{ url_for('file_delete', att_id=a.id) }}" onsubmit="return confirm('Remove this receipt?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('edit_trip', trip_id=trip.id) }}#receipts">
+              <button class="linkbtn tiny" type="submit">Remove</button></form>
+          </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('add_receipt', trip_id=trip.id) }}" enctype="multipart/form-data" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-top:0.6rem">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="file" name="photo" accept="image/*,application/pdf" capture="environment" data-shrink required style="flex:1;min-width:12rem">
+        <button class="btn small" type="submit">Add receipt</button>
+      </form>
+    </div>
+
     <form method="post" action="{{ url_for('delete_trip', trip_id=trip.id) }}" onsubmit="return confirm('Remove this trip from the log? A copy stays in its history.')" style="margin-top:1rem">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn danger small" type="submit">Remove trip</button>

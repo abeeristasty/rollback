@@ -1,0 +1,27 @@
+{% extends "login.html" %}
+{% block title %}Join{% endblock %}
+{% block card %}
+  {% if invalid %}
+    <h1>This invite doesn't work</h1>
+    <p class="sub">It may have been used already, cancelled, or be more than 14 days old. Ask the owner for a new link.</p>
+    <div class="switch"><a href="{{ url_for('login') }}">Go to log in</a></div>
+  {% else %}
+    <h1>Join {{ business }}</h1>
+    <p class="sub">Set a password to log trips for {{ business }}.</p>
+    {% if signed_in_as %}<div class="note">You're signed in as {{ signed_in_as }}. Joining signs you out of it.</div>{% endif %}
+    {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="email">Email</label>
+      <input id="email" type="email" value="{{ invite.email }}" readonly autocomplete="username">
+      <label for="name">Your name</label>
+      <input id="name" name="name" type="text" autocomplete="name" required autofocus>
+      <label for="password">Password <span class="hint">(10+ characters)</span></label>
+      <input id="password" name="password" type="password" autocomplete="new-password" required minlength="10">
+      <label for="password2">Confirm password</label>
+      <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="10">
+      <button type="submit">Join and log in</button>
+    </form>
+    <p class="legal-note" style="margin-top:0.8rem">By joining you accept the <a href="{{ url_for('legal') }}">disclaimer</a>.</p>
+  {% endif %}
+{% endblock %}

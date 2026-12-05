@@ -56,7 +56,10 @@
 </div>
 
 <div class="planner">
-  {% if not vehicles %}
+  {% if not vehicles and not is_owner %}
+  <div class="card"><h2 style="margin-top:0">No vehicles yet</h2>
+    <p class="small muted">The account owner hasn't added a vehicle to the fleet yet. Ask them to add one, then come back to log trips.</p></div>
+  {% elif not vehicles %}
   <div class="card">
     <h2 style="margin-top:0">First, which vehicle?</h2>
     <p class="small muted" style="margin-top:-0.3rem">Give it a name to start logging now. You can add the VIN later, or <a href="{{ url_for('onboarding') }}">add it by VIN now</a> and we'll fill in the details.</p>
@@ -69,7 +72,7 @@
     </form>
   </div>
   {% else %}
-  <form class="card stack" method="post" id="planform">
+  <form class="card stack" method="post" id="planform" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for f in ["origin", "origin_lat", "origin_lng", "destination", "dest_lat", "dest_lng"] %}<input type="hidden" name="{{ f }}" id="{{ f }}">{% endfor %}
 
@@ -108,6 +111,8 @@
       <div><label for="tolls_parking">Tolls &amp; parking <span class="hint">($)</span></label><input id="tolls_parking" name="tolls_parking" type="text" inputmode="decimal" placeholder="0.00"></div>
       <div><label class="check" style="margin-bottom:0.7rem !important"><input type="checkbox" name="round_trip" value="1" id="round_trip"> Round trip</label></div>
     </div>
+    <label for="photo">Receipt photo <span class="hint">(optional: tolls, parking)</span></label>
+    <input id="photo" name="photo" type="file" accept="image/*,application/pdf" capture="environment" data-shrink>
 
     <div class="estimate" id="estimate" aria-live="polite">
       <div class="s" id="est_label">Money back</div>

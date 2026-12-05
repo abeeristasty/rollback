@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Team{% endblock %}
+{% block content %}
+<div class="page-head"><div><p class="eyebrow">Account</p><h1>Team</h1>
+  <p class="sub">Invite drivers. Each one logs their own trips into your records and sees only those; you see everything.</p></div></div>
+
+{% if new_link %}
+<div class="card" style="margin-bottom:1rem;border-color:var(--ink)">
+  <b>Invite link</b>
+  <p class="small muted" style="margin:0.2rem 0 0.6rem">Send this to the driver (text or email). It works once, for 14 days.</p>
+  <div style="display:flex;gap:0.5rem"><input type="text" readonly value="{{ new_link }}" id="newlink" class="mono" onclick="this.select()">
+    <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('newlink').value).then(() => toast('Link copied'))">Copy</button></div>
+</div>
+{% endif %}
+{% if reset_link %}
+<div class="card" style="margin-bottom:1rem;border-color:var(--ink)">
+  <b>Password reset link for {{ reset_link.email }}</b>
+  <p class="small muted" style="margin:0.2rem 0 0.6rem">Send it to them. It works once, for 24 hours, and lets them choose a new password.</p>
+  <div style="display:flex;gap:0.5rem"><input type="text" readonly value="{{ reset_link.link }}" id="resetlink" class="mono" onclick="this.select()">
+    <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('resetlink').value).then(() => toast('Link copied'))">Copy</button></div>
+</div>
+{% endif %}
+
+<form class="card stack" method="post" style="margin-bottom:1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="email">Invite a driver by email</label>
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap"><input id="email" name="email" type="email" required placeholder="driver@example.com" style="flex:1;min-width:14rem">
+    <button class="btn" type="submit" {{ "disabled" if is_demo }}><svg class="i"><use href="#i-plus"/></svg>Create invite</button></div>
+  {% if is_demo %}<p class="tiny faint" style="margin:0.5rem 0 0">The shared demo can't invite people.</p>{% endif %}
+</form>
+
+<h2>Members</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Person</th><th>Role</th><th class="num">Trips in {{ year }}</th><th>Last login</th><th></th></tr></thead>
+    <tbody>
+    {% for u in members %}
+      <tr{% if u.disabled %} style="opacity:.55"{% endif %}>
+        <td><b style="font-weight:600">{{ u.name or u.email }}</b>{% if u.name %}<div class="sub2">{{ u.email }}</div>{% endif %}</td>
+        <td><span class="pill {{ 'business' if u.role == 'owner' else '' }}">{{ "owner" if u.role == "owner" else ("removed" if u.disabled else "driver") }}</span></td>
+        <td class="num">{{ counts.get(u.email, 0) }}</td>
+        <td class="small muted">{{ u.last_login_at[:10] if u.last_login_at else "never" }}</td>
+        <td style="text-align:right;white-space:nowrap">
+          {% if u.role == "driver" %}
+            {% if u.disabled %}
+              <form method="post" action="{{ url_for('restore_member', user_id=u.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small ghost" type="submit">Restore</button></form>
+            {% else %}
+              <form method="post" action="{{ url_for('reset_member', user_id=u.id) }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small ghost" type="submit" title="Make a link they can use to set a new password">Reset link</button></form>
+              <form method="post" action="{{ url_for('remove_member', user_id=u.id) }}" style="display:inline" onsubmit="return confirm('Remove {{ u.email }}? They can no longer log in; their trips stay in your records.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small danger" type="submit">Remove</button></form>
+            {% endif %}
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if invites %}
+<h2>Waiting to join</h2>
+<div class="card flush">
+  {% for i in invites %}
+    <div class="mini"><span class="w">{{ i.email }} <span class="muted">· invited {{ i.created_at[:10] }}</span></span>
+      <form method="post" action="{{ url_for('revoke_invite', invite_id=i.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small ghost" type="submit">Cancel invite</button></form></div>
+  {% endfor %}
+</div>
+{% endif %}
+<style>.mini { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; } .mini:last-child { border-bottom: 0; } .mini .w { flex: 1 1 0; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }</style>
+{% endblock %}

@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="theme-color" content="#0a0a0a">
+  <link rel="manifest" href="{{ url_for('manifest') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('apple_touch_icon') }}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="{{ app_name }}">
   <title>{% block title %}{% endblock %} · {{ app_name }}</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Cpath d='M9 22V10h7.5a4 4 0 0 1 0 8H9m7-0 6 4' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <style>
@@ -131,6 +136,11 @@
     .seg input:checked + span { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); }
     .seg input:focus-visible + span { outline: 2px solid var(--ink); }
     details summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }
+    .thumbs { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .thumb { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+    .thumb img, .thumb .doc { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: grid; place-items: center; background: #fafafa; font-weight: 700; color: var(--muted); text-decoration: none; }
+    .toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); z-index: 100; background: var(--ink); color: #fff; padding: 0.7rem 1.1rem; border-radius: 12px; font-size: 0.9rem; box-shadow: 0 10px 30px rgba(0,0,0,.3); max-width: min(520px, calc(100vw - 2rem)); }
+    @media (max-width: 900px) { .toast { bottom: calc(5.5rem + env(safe-area-inset-bottom)); } }
     .legal-foot { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 0.76rem; color: var(--faint); max-width: 80ch; }
     .legal-foot a { color: var(--muted); }
   </style>
@@ -143,6 +153,7 @@
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
   <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20a6.5 6.5 0 0 0-4-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -206,6 +217,65 @@
   {% endfor %}
   <a href="{{ url_for('settings') }}" class="{{ 'active' if request.endpoint == 'settings' }}"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
 </nav>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+  // ---- installable app: service worker (offline Home, cached assets) ----
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // Logging out clears what the app cached on this device.
+  document.querySelectorAll('form[action="{{ url_for('logout') }}"]').forEach(f => f.addEventListener("submit", () => {
+    if (window.caches) caches.keys().then(ks => ks.forEach(k => caches.delete(k)));
+    localStorage.removeItem("rollback-queue");
+  }));
+
+  function toast(msg) {
+    const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.timer); toast.timer = setTimeout(() => t.hidden = true, 5000);
+  }
+
+  // ---- trips logged with no signal wait here, then send themselves ----
+  window.rollbackQueue = {
+    key: "rollback-queue",
+    all() { try { return JSON.parse(localStorage.getItem(this.key) || "[]"); } catch { return []; } },
+    save(q) { localStorage.setItem(this.key, JSON.stringify(q)); },
+    add(url, fd, label) {
+      if (typeof url !== "string" || !url.startsWith("/")) return;
+      const q = this.all(); q.push({ url, label, fields: [...fd.entries()].filter(([, v]) => typeof v === "string") });
+      this.save(q); toast(`Saved on this phone: ${label}. It logs itself when you're back online.`);
+    },
+    async flush() {
+      const q = this.all(); if (!q.length || !navigator.onLine) return;
+      let sent = 0, rest = [];
+      for (const item of q) {
+        const fd = new FormData(); item.fields.forEach(([k, v]) => fd.append(k, v));
+        fd.set("csrf_token", document.querySelector('meta[name="csrf-token"]').content);
+        try {
+          const r = await fetch(item.url, { method: "POST", body: fd, credentials: "same-origin" });
+          if (r.ok && !r.url.includes("/login")) sent++; else rest.push(item);
+        } catch { rest.push(item); }
+      }
+      this.save(rest);
+      if (sent) { toast(`Logged ${sent} trip${sent > 1 ? "s" : ""} you saved while offline.`); setTimeout(() => location.reload(), 1500); }
+    },
+  };
+  window.addEventListener("online", () => rollbackQueue.flush());
+  rollbackQueue.flush();
+
+  // ---- photos: shrink big camera images in the browser before upload ----
+  document.querySelectorAll("input[type=file][data-shrink]").forEach(input => input.addEventListener("change", async () => {
+    const f = input.files[0];
+    if (!f || !/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 900 * 1024 || !window.DataTransfer) return;
+    try {
+      const img = await createImageBitmap(f), scale = Math.min(1, 1800 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas"); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.82));
+      if (blob && blob.size < f.size) {
+        const dt = new DataTransfer(); dt.items.add(new File([blob], f.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }));
+        input.files = dt.files;
+      }
+    } catch { /* keep the original */ }
+  }));
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

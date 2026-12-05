@@ -36,6 +36,20 @@ business mile, and print an AI-written, IRS-ready mileage package at tax time.
    the notice, signer): saved per tax year and written into the package's blanks when it's shown.
    They're never sent to the AI.
 
+9. **Drivers.** The owner invites drivers from **Team** (a link to send, also emailed when email is
+   set up). Drivers log their own trips, see only those, and get their own monthly statement;
+   the owner sees everything, can make a password-reset link for a driver, and remove access.
+10. **Photos.** Receipt photos (or PDFs) on trips and odometer photos on vehicles, shrunk in the
+    browser before upload and stored in the database. Only real images and PDFs are accepted.
+11. **Reminders and repeats.** Home asks for missing Jan 1 / Dec 31 odometer readings at the right
+    time of year. A saved route can repeat weekly: its trips appear under Scheduled a week ahead.
+12. **Reimbursement statements** per driver per month at the IRS rate, ready to print and sign.
+13. **Your data.** Owners download everything as a ZIP (CSVs plus every photo); drivers download
+    their trips. Owners can delete the whole business; drivers can delete their login.
+14. **Phone app.** Installable from the browser (home-screen icon, "Log a trip" shortcut). Home
+    opens without signal, and trips logged from a saved route offline are sent when back online.
+15. **Forgot password** by email when an email service is set up.
+
 A **disclaimer** (`/legal`) is linked on every page, at sign-up and on Reports: Rollback keeps
 records and isn't tax, legal or accounting advice. It's a starting point; have it reviewed before
 relying on it.
