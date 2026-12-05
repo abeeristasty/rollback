@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'owner',
     created_at    TEXT NOT NULL,
-    last_login_at TEXT
+    last_login_at TEXT,
+    email_verified_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS vehicles (
@@ -176,8 +177,25 @@ def init_db() -> None:
         else:
             conn.executescript(SCHEMA)
             conn.commit()
+        _migrate(conn)
     finally:
         conn.close()
+
+
+def _has_column(conn, table: str, column: str) -> bool:
+    if IS_PG:
+        return bool(conn.execute("SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+                                 (table, column)).fetchone())
+    return any(r[1] == column for r in conn.execute(f"PRAGMA table_info({table})"))
+
+
+def _migrate(conn) -> None:
+    """Add columns that older databases don't have yet."""
+    if not _has_column(conn, "users", "email_verified_at"):
+        conn.execute("ALTER TABLE users ADD COLUMN email_verified_at TEXT")
+        # Accounts made before email verification existed count as verified.
+        conn.execute("UPDATE users SET email_verified_at = created_at")
+        conn.commit()
 
 
 def _safely(fn):
@@ -257,6 +275,14 @@ def user_by_email(email: str):
 
 def set_password(user_id: int, password_hash: str) -> None:
     run("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
+
+def user(user_id: int):
+    return q("SELECT * FROM users WHERE id = ?", (user_id,), one=True)
+
+
+def mark_verified(user_id: int) -> None:
+    run("UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL", (now(), user_id))
 
 
 def touch_login(user_id: int) -> None:

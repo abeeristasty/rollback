@@ -3,12 +3,16 @@ import io
 import os
 import secrets
 import sys
-from datetime import date, timedelta
+import time
+import math
+from collections import Counter
+from datetime import date, datetime, timedelta
 
 import click
 from dotenv import load_dotenv
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
-                   url_for)
+                   session, url_for)
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -18,6 +22,7 @@ import auth  # noqa: E402
 import db  # noqa: E402
 import demo  # noqa: E402
 import irs  # noqa: E402
+import mailer  # noqa: E402
 import maps  # noqa: E402
 import vin as vinlib  # noqa: E402
 
@@ -61,7 +66,7 @@ app.config.update(
 
 APP_NAME = "Rollback"
 TABS = [
-    {"endpoint": "dashboard", "label": "Dashboard", "icon": "home"},
+    {"endpoint": "dashboard", "label": "Home", "icon": "home"},
     {"endpoint": "plan", "label": "Log a trip", "icon": "map"},
     {"endpoint": "trip_list", "label": "Trips", "icon": "list"},
     {"endpoint": "vehicle_list", "label": "Fleet", "icon": "truck"},
@@ -112,8 +117,27 @@ def short_place(s):
 
 @app.before_request
 def csrf_protect():
-    if request.method == "POST":
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
         auth.check_csrf()
+
+
+# Pages an account whose email isn't verified yet can still open.
+UNVERIFIED_OK = {"verify_pending", "verify_resend", "verify_email", "logout", "login", "signup", "healthz", "static"}
+
+
+@app.before_request
+def require_verified_email():
+    if not mailer.enabled() or request.endpoint in UNVERIFIED_OK or not session.get("uid"):
+        return None
+    if auth.is_demo_session() or session.get("verified"):
+        return None
+    u = db.user(session["uid"])
+    if u and u["email_verified_at"]:
+        session["verified"] = True
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "Verify your email first."}), 403
+    return redirect(url_for("verify_pending"))
 
 
 @app.after_request
@@ -197,7 +221,7 @@ def _email_ok(email: str) -> bool:
 def signup():
     if not ALLOW_SIGNUP:
         abort(404)
-    if request.method == "GET":
+    if request.method != "POST":
         # Always show the form, even from inside the demo; signing up logs that session out.
         return render_template("signup.html", form={}, errors=[], signed_in_as=auth.current_user())
     f = request.form
@@ -217,9 +241,86 @@ def signup():
     if errors:
         return render_template("signup.html", form=f, errors=errors, signed_in_as=auth.current_user()), 400
     oid = db.create_org(business)
-    db.create_user(oid, email, auth.hash_password(password))
+    uid = db.create_user(oid, email, auth.hash_password(password))
+    if not mailer.enabled():
+        db.mark_verified(uid)
     auth.log_in(db.user_by_email(email), remember=bool(f.get("remember")))
-    return redirect(url_for("onboarding"))
+    if mailer.enabled():
+        _send_verification(db.user(uid))
+        return redirect(url_for("verify_pending"))
+    flash(f"Welcome to {APP_NAME}. Add a vehicle or log your first trip, in whatever order suits you.")
+    return redirect(url_for("dashboard"))
+
+
+# ---------- email verification (on when an email service is configured; see mailer.py) ----------
+
+VERIFY_MAX_AGE = 3 * 24 * 3600  # links work for 3 days
+RESEND_GAP = 60  # seconds between verification emails per account
+
+
+def _verify_signer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(app.secret_key, salt="rollback-verify-email")
+
+
+def _send_verification(u) -> bool:
+    """Email the link. Returns False (and flashes why) if it couldn't be sent."""
+    token = _verify_signer().dumps({"uid": u["id"], "email": u["email"]})
+    link = url_for("verify_email", token=token, _external=True)
+    text = (f"Confirm your email for {APP_NAME}:\n\n{link}\n\n"
+            "The link works for 3 days. If you didn't sign up, ignore this email.")
+    html = render_template("email_verify.html", link=link)
+    try:
+        mailer.send(u["email"], f"Confirm your email for {APP_NAME}", text, html)
+    except mailer.MailError as e:
+        flash(f"We couldn't send the email: {e} Try again in a minute.")
+        return False
+    session["verify_sent_at"] = int(time.time())
+    return True
+
+
+@app.get("/verify")
+def verify_pending():
+    u = db.user(session["uid"]) if session.get("uid") else None
+    if not u:
+        return redirect(url_for("login"))
+    if u["email_verified_at"] or not mailer.enabled():
+        return redirect(url_for("dashboard"))
+    wait = max(0, RESEND_GAP - (int(time.time()) - session.get("verify_sent_at", 0)))
+    return render_template("verify.html", email=u["email"], wait=wait)
+
+
+@app.post("/verify/resend")
+def verify_resend():
+    u = db.user(session["uid"]) if session.get("uid") else None
+    if not u:
+        return redirect(url_for("login"))
+    if not u["email_verified_at"] and mailer.enabled():
+        if int(time.time()) - session.get("verify_sent_at", 0) < RESEND_GAP:
+            flash("We just sent one. Give it a minute (and check spam).")
+        elif _send_verification(u):
+            flash(f"Sent a new link to {u['email']}.")
+    return redirect(url_for("verify_pending"))
+
+
+@app.get("/verify/<token>")
+def verify_email(token):
+    try:
+        data = _verify_signer().loads(token, max_age=VERIFY_MAX_AGE)
+    except SignatureExpired:
+        flash("That link has expired. We can send you a new one.")
+        return redirect(url_for("verify_pending") if session.get("uid") else url_for("login"))
+    except BadSignature:
+        abort(404)
+    u = db.user(int(data.get("uid", 0)))
+    if not u or u["email"] != data.get("email"):
+        abort(404)
+    db.mark_verified(u["id"])
+    if session.get("uid") == u["id"]:
+        session["verified"] = True
+        flash("Email confirmed. You're all set.")
+        return redirect(url_for("dashboard"))
+    flash("Email confirmed. Log in to continue.")
+    return redirect(url_for("login"))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -228,7 +329,7 @@ def login():
     if auth.current_user() and not auth.is_demo_session():
         return redirect(next_url)
     ctx = {"next_url": next_url, "in_demo": auth.is_demo_session()}
-    if request.method == "GET":
+    if request.method != "POST":
         return render_template("login.html", **ctx)
     email = request.form.get("email", "").strip()
     password = request.form.get("password", "")
@@ -273,8 +374,8 @@ def onboarding_done():
         flash("Add at least one vehicle first.")
         return redirect(url_for("onboarding"))
     db.update_org(org_id(), onboarded=1)
-    flash("Fleet saved. Log your first trip.")
-    return redirect(url_for("plan"))
+    flash("Fleet saved.")
+    return redirect(url_for("dashboard"))
 
 
 @app.get("/api/vin/<raw>")
@@ -332,15 +433,79 @@ def add_by_vin():
     return redirect(back)
 
 
-# ---------- dashboard ----------
+# ---------- home: a gallery of saved routes, vehicles and tools ----------
+
+WEEKDAYS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"]
+ROUND_TRIP = " (round trip)"
+
+
+def _route_icon(olat, olng, dlat, dlng, seed: int) -> dict:
+    """Points for the little route drawing on a tile (64x64 box): start, end and a curve control."""
+    dx = (dlng - olng) * math.cos(math.radians((olat + dlat) / 2))
+    dy = dlat - olat
+    n = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / n, -dy / n  # screen y points down
+    ox, oy, ex, ey = 32 - 17 * ux, 32 - 17 * uy, 32 + 17 * ux, 32 + 17 * uy
+    bend = 10 if seed % 2 else -10
+    return {"ox": round(ox, 1), "oy": round(oy, 1), "ex": round(ex, 1), "ey": round(ey, 1),
+            "cx": round(32 - uy * bend, 1), "cy": round(32 + ux * bend, 1)}
+
+
+def saved_routes(oid: int, limit: int = 60) -> list[dict]:
+    """Every distinct route the business has driven, most used first. Saved automatically:
+    each logged trip with map points adds to (or creates) a route."""
+    today = date.today()
+    groups: dict[tuple, dict] = {}
+    for t in db.trips(oid, limit=3000):
+        if t["dest_lat"] is None or t["origin_lat"] is None:
+            continue
+        rt = t["destination"].endswith(ROUND_TRIP)
+        key = (round(t["origin_lat"], 3), round(t["origin_lng"], 3), round(t["dest_lat"], 3),
+               round(t["dest_lng"], 3), rt)
+        g = groups.get(key)
+        if g is None:  # trips come newest first, so the first one seen sets the defaults
+            dest = t["destination"][: -len(ROUND_TRIP)] if rt else t["destination"]
+            one_way = t["route_miles"] or t["miles"] or 0
+            g = groups[key] = {
+                "trip_id": t["id"], "origin": t["origin"], "destination": dest, "round_trip": rt,
+                "origin_lat": t["origin_lat"], "origin_lng": t["origin_lng"],
+                "dest_lat": t["dest_lat"], "dest_lng": t["dest_lng"],
+                "miles": round(one_way / 2, 1) if rt else one_way,
+                "vehicle_id": t["vehicle_id"], "vehicle_name": t["vehicle_name"], "vehicle_kind": t["vehicle_kind"],
+                "purpose": t["purpose"], "kind": t["kind"], "last": t["trip_date"], "count": 0, "days": [0] * 7,
+            }
+        g["count"] += 1
+        g["days"][date.fromisoformat(t["trip_date"]).weekday()] += 1
+    out = []
+    for g in groups.values():
+        trip_miles = g["miles"] * (2 if g["round_trip"] else 1)
+        g["value"] = irs.trip_value({"kind": g["kind"], "trip_date": today.isoformat(), "status": "completed",
+                                     "miles": trip_miles, "tolls_parking_cents": 0}, g["vehicle_kind"])
+        top = max(range(7), key=lambda d: g["days"][d])
+        g["usual"] = WEEKDAYS[top] if g["count"] >= 3 and g["days"][top] / g["count"] >= 0.4 else None
+        g["today"] = bool(g["usual"]) and top == today.weekday()
+        g["icon"] = _route_icon(g["origin_lat"], g["origin_lng"], g["dest_lat"], g["dest_lng"], g["trip_id"])
+        g["tone"] = sum(map(ord, g["destination"])) % 6
+        g.pop("days")
+        out.append(g)
+    out.sort(key=lambda g: (g["today"], g["count"], g["last"]), reverse=True)
+    out = out[:limit]
+    # Same destination from different starting points: say where each one starts.
+    names = Counter(short_place(g["destination"]) for g in out)
+    for g in out:
+        g["from_label"] = short_place(g["origin"]) if names[short_place(g["destination"])] > 1 else None
+    return out
+
+
+def _greeting() -> str:
+    h = datetime.now().hour
+    return "Good morning" if 5 <= h < 12 else "Good afternoon" if 12 <= h < 18 else "Good evening"
+
 
 @app.get("/")
 @auth.login_required
 def dashboard():
-    o = db.org(org_id())
     vs = db.vehicles(org_id())
-    if not o["onboarded"] and not vs:
-        return redirect(url_for("onboarding"))
     year = date.today().year
     report = irs.year_report(org_id(), year)
     totals = {k: sum(s[k] for s in report["summaries"]) for k in ("business", "commuting", "trips")}
@@ -348,11 +513,14 @@ def dashboard():
     month = date.today().strftime("%Y-%m")
     month_trips = [t for t in db.trips(org_id(), year=year) if t["trip_date"].startswith(month)]
     month_value = sum(irs.trip_value(t, t["vehicle_kind"]) or 0 for t in month_trips)
+    o = db.org(org_id())
     return render_template("dashboard.html", year=year, report=report, totals=totals, money_back=money_back,
                            month_value=month_value, month_trips=len(month_trips),
-                           recent=_with_value(db.trips(org_id(), limit=8)),
-                           upcoming=_with_value(db.upcoming(org_id())),
-                           vehicles=vs, rate=irs.rate_on(date.today().isoformat()))
+                           routes=saved_routes(org_id()), upcoming=_with_value(db.upcoming(org_id())),
+                           recent=_with_value(db.trips(org_id(), limit=5)),
+                           vehicles=vs, rate=irs.rate_on(date.today().isoformat()),
+                           today=date.today().isoformat(), greeting=_greeting(),
+                           first_name=(o["owner_name"] or "").split(" ")[0])
 
 
 # ---------- map: log in one click, or schedule ----------
@@ -362,6 +530,20 @@ def dashboard():
 def api_geocode():
     try:
         return jsonify({"results": maps.geocode(request.args.get("q", ""))})
+    except maps.MapError as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.get("/api/suggest")
+@auth.login_required
+def api_suggest():
+    near = None
+    try:
+        near = (float(request.args["lat"]), float(request.args["lng"]))
+    except (KeyError, ValueError):
+        pass
+    try:
+        return jsonify({"results": maps.suggest(request.args.get("q", ""), near)})
     except maps.MapError as e:
         return jsonify({"error": str(e)}), 502
 
@@ -406,10 +588,22 @@ def _last_place():
 @auth.login_required
 def plan():
     vs = db.vehicles(org_id())
+    if not vs and request.method != "POST":
+        return render_template("plan.html", vehicles=[], today=date.today().isoformat(), start=None,
+                               prefill=None, recent_places=[], default_vehicle=None, kinds=db.VEHICLE_KINDS)
     if not vs:
-        flash("Register a vehicle first.")
-        return redirect(url_for("onboarding"))
-    if request.method == "GET":
+        flash("Add a vehicle first.")
+        return redirect(url_for("plan"))
+    if request.method != "POST":
+        prefill = None
+        src = db.trip(org_id(), request.args.get("trip", type=int) or 0)
+        if src and src["dest_lat"] is not None and src["origin_lat"] is not None:
+            rt = src["destination"].endswith(ROUND_TRIP)
+            prefill = {"from": {"label": src["origin"], "lat": src["origin_lat"], "lng": src["origin_lng"]},
+                       "to": {"label": src["destination"][: -len(ROUND_TRIP)] if rt else src["destination"],
+                              "lat": src["dest_lat"], "lng": src["dest_lng"]},
+                       "round_trip": rt, "purpose": src["purpose"], "kind": src["kind"],
+                       "vehicle_id": src["vehicle_id"]}
         recent_places = []
         seen = set()
         recent = db.trips(org_id(), limit=60)
@@ -422,8 +616,11 @@ def plan():
                 recent_places.append({"label": t["destination"], "lat": t["dest_lat"], "lng": t["dest_lng"]})
             if len(recent_places) >= 6:
                 break
-        return render_template("plan.html", vehicles=vs, today=date.today().isoformat(),
-                               start=_last_place(), recent_places=recent_places, default_vehicle=default_vehicle)
+        if prefill and db.vehicle(org_id(), prefill["vehicle_id"]):
+            default_vehicle = prefill["vehicle_id"]
+        return render_template("plan.html", vehicles=vs, today=date.today().isoformat(), prefill=prefill,
+                               start=_last_place(), recent_places=recent_places, default_vehicle=default_vehicle,
+                               kinds=db.VEHICLE_KINDS)
     f = request.form
     errors: list[str] = []
     action = "schedule" if f.get("action") == "schedule" else "log"
@@ -697,6 +894,21 @@ def _vehicle_from_form(errors: list) -> dict:
     return data
 
 
+@app.post("/fleet/quick")
+@auth.login_required
+def quick_vehicle():
+    """Add a vehicle with just a name and type, so you can log a trip right away. The VIN can come later."""
+    name = request.form.get("name", "").strip()[:80]
+    kind = request.form.get("kind", "van")
+    if not name or kind not in db.VEHICLE_KINDS:
+        flash("Give the vehicle a name and pick its type.")
+    else:
+        db.save_vehicle(org_id(), {"name": name, "kind": kind})
+        db.update_org(org_id(), onboarded=1)
+        flash(f"Added {name}. Add its VIN on the Fleet page whenever you like.")
+    return redirect(auth.safe_next(request.form.get("next")) if request.form.get("next") else url_for("plan"))
+
+
 @app.get("/fleet")
 @auth.login_required
 def vehicle_list():
@@ -951,7 +1163,7 @@ def add_user(email, business, password):
             click.echo(f"Reset the password for {user['email']}.")
         else:
             oid = db.create_org(business)
-            db.create_user(oid, email, auth.hash_password(password))
+            db.mark_verified(db.create_user(oid, email, auth.hash_password(password)))
             click.echo(f"Created {email.strip().lower()} for {business}.")
 
 

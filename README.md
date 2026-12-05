@@ -8,20 +8,25 @@ business mile, and print an AI-written, IRS-ready mileage package at tax time.
 
 1. **Sign up** (business name, email, password; "keep me logged in" for 30 days). Each account
    is its own business; businesses never see each other's data. Accounts and trips are stored in
-   Postgres, so logins and logs persist.
-2. **Register the fleet by VIN.** VINs are checked (17 characters, check digit) and decoded with
-   NHTSA's free vPIC API for make, model, year, body and weight class.
-3. **Log a trip in one tap.** Search the destination (or tap the map, pick a recent place, or use
-   your location), choose the vehicle and business purpose, and see the driving miles and money
-   back. Then **Log trip**, or **Schedule** it and tap **Log it** when it's done. **Again** re-logs
-   a route in one tap. Odometer logging is there too, the strongest record.
-4. **Money back** per trip, per vehicle and for the year: business miles at the IRS standard rate
+   Postgres, so logins and logs persist. With an email service configured, new accounts confirm
+   their email first (see below).
+2. **Home is a gallery**, not a fixed path: every route you've driven is saved as an icon (most
+   used first, "Today" on the ones you usually drive this weekday), next to your vehicles,
+   scheduled trips and report tools. Tap a route to log it again in one go; search the gallery
+   with `/`. Start anywhere: add a vehicle, log a trip or open reports in any order.
+3. **Vehicles by VIN, or just a name.** VINs are checked (17 characters, check digit) and decoded
+   with NHTSA's free vPIC API. Or name a vehicle while logging your first trip and add the VIN later.
+4. **Log a trip in one tap.** The address box suggests places as you type (or tap the map, pick a
+   recent place, or use your location). See the driving miles and money back, then **Log trip**,
+   or **Schedule** it and tap **Log it** when it's done. Odometer logging is there too, the
+   strongest record.
+5. **Money back** per trip, per vehicle and for the year: business miles at the IRS standard rate
    (2026: 72.5¢ Jan–Jun, 76¢ Jul–Dec) plus tolls and parking. That's what you can deduct or
    reimburse tax-free; the actual tax saving depends on your bracket.
-5. **IRS reports.** Per vehicle, the exact lines: Schedule C Part IV (43–47b) and line 9, or
+6. **IRS reports.** Per vehicle, the exact lines: Schedule C Part IV (43–47b) and line 9, or
    Form 4562 Part V (30–36). Flags the 5-vehicle fleet rule and the Form 2290 mileage limit.
    CSV and printable log.
-6. **AI-written report** (Anthropic Claude or Groq, with your own key in Settings, stored
+7. **AI-written report** (Anthropic Claude or Groq, with your own key in Settings, stored
    encrypted): a print-ready package with a cover letter to the IRS, a summary of how the records
    were kept, per-vehicle notes, the form-line worksheet and the full log. Rollback computes every
    number; the AI only writes the wording, receives only yearly totals (no trips, addresses or
@@ -41,6 +46,11 @@ their notice). Rollback prepares records and numbers; it doesn't file anything a
      Keep it fixed: it signs logins and encrypts stored AI keys.
    - Optional: `DEMO_MODE=1` (demo button for judges), `ANTHROPIC_API_KEY` / `GROQ_API_KEY`
      (server-wide AI key, also used by the demo).
+   - Optional, email verification: `RESEND_API_KEY` (or `BREVO_API_KEY`) and `EMAIL_FROM`, e.g.
+     `Rollback <verify@yourdomain.com>`. Railway's Free/Hobby plans block SMTP, so Rollback uses the
+     service's HTTPS API. The sender must be one the service lets you use (a verified domain or
+     address). Leave these unset and sign-ups don't need verifying. Accounts that existed before
+     you turn it on stay verified.
 4. **Settings → Networking → Generate Domain** (port 8080). Open the `*.up.railway.app` URL.
 
 Railway's Free plan ($0, $5 of usage a month) covers the app and Postgres for light use; services
@@ -61,7 +71,9 @@ The shared demo can't store API keys or change settings.
 
 ## Free services used
 
-Map tiles from OpenStreetMap (shown in grayscale), address search by Nominatim, driving distance by
-the OSRM demo server, VIN decoding by NHTSA vPIC. All free and keyless; the server calls them and
-follows their usage rules (about one request a second, caching, no search-as-you-type). For heavy
-use, point `NOMINATIM_URL` / `OSRM_URL` at your own instances.
+Map tiles from OpenStreetMap (shown in grayscale), live address suggestions by Photon (komoot's
+OpenStreetMap search, built for search-as-you-type), place names and full searches by Nominatim,
+driving distance by the OSRM demo server, VIN decoding by NHTSA vPIC. All free and keyless; the
+server calls them and follows their usage rules (Nominatim about one request a second and never
+as-you-type, caching everywhere). For heavy use, point `PHOTON_URL` / `NOMINATIM_URL` / `OSRM_URL`
+at your own instances.

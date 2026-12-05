@@ -6,7 +6,11 @@ This prepares figures for the forms; it doesn't file anything, and it isn't tax 
 from collections import defaultdict
 from datetime import date
 
+from opentelemetry import trace
+
 import db
+
+tracer = trace.get_tracer(__name__)
 
 # Business standard mileage rate, $ per mile, by date range.
 # Source: https://www.irs.gov/tax-professionals/standard-mileage-rates
@@ -176,6 +180,15 @@ def hvut_status(vehicles: list, year: int) -> list[dict]:
 
 
 def year_report(org_id: int, year: int) -> dict:
+    with tracer.start_as_current_span("irs.year_report") as span:
+        span.set_attribute("report.year", year)
+        report = _year_report(org_id, year)
+        span.set_attribute("report.trip_count", report["trip_count"])
+        span.set_attribute("report.vehicle_count", len(report["summaries"]))
+        return report
+
+
+def _year_report(org_id: int, year: int) -> dict:
     year_trips = db.trips(org_id, year=year)
     vs = db.vehicles(org_id, include_inactive=True)
     used = {t["vehicle_id"] for t in year_trips}

@@ -5,3 +5,13 @@ groq==1.7.0
 gunicorn==27.0.1
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4
+# OpenTelemetry tracing (exports to Railway's receiver via the OTEL_* variables it sets).
+opentelemetry-distro==0.67b1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-flask==0.67b1
+opentelemetry-instrumentation-psycopg==0.67b1
+opentelemetry-instrumentation-sqlite3==0.67b1
+opentelemetry-instrumentation-urllib==0.67b1
+opentelemetry-instrumentation-httpx==0.67b1
+opentelemetry-instrumentation-jinja2==0.67b1
+opentelemetry-instrumentation-threading==0.67b1

@@ -13,6 +13,9 @@ import os
 import re
 
 from cryptography.fernet import Fernet, InvalidToken
+from opentelemetry import trace
+
+tracer = trace.get_tracer(__name__)
 
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5-5")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
@@ -185,11 +188,15 @@ def _user_message(facts: dict) -> str:
 
 def generate(provider: str, api_key: str, facts: dict) -> tuple[dict, str]:
     """Returns (content, model). Raises ReportError with a message for the page."""
-    if provider == "anthropic":
-        return _anthropic(api_key, facts), ANTHROPIC_MODEL
-    if provider == "groq":
-        return _groq(api_key, facts), GROQ_MODEL
-    raise ReportError("Pick Anthropic or Groq in Settings.")
+    with tracer.start_as_current_span("ai_report.generate") as span:
+        span.set_attribute("ai.provider", provider)
+        span.set_attribute("report.year", facts.get("tax_year", 0) or 0)
+        span.set_attribute("report.vehicle_count", len(facts.get("vehicles", [])))
+        if provider == "anthropic":
+            return _anthropic(api_key, facts), ANTHROPIC_MODEL
+        if provider == "groq":
+            return _groq(api_key, facts), GROQ_MODEL
+        raise ReportError("Pick Anthropic or Groq in Settings.")
 
 
 def _anthropic(api_key: str, facts: dict) -> dict:
