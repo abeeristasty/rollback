@@ -5,8 +5,18 @@ import WebKit
 /// window.print(), file downloads (CSV/ZIP exports), links that open new tabs,
 /// links to other sites (opened in Safari), pull to refresh, and a native offline screen.
 final class WebViewController: UIViewController {
-    static let siteHost = "rollback-production.up.railway.app"
-    static let home = URL(string: "https://\(siteHost)/?source=ios")!
+    static let productionHost = "rollback-production.up.railway.app"
+
+    #if DEBUG
+    /// Debug builds only: `-RollbackURL http://127.0.0.1:5000/` in the scheme's launch arguments points the
+    /// app at a local server (for checking layouts against the local demo data in the simulator).
+    static let debugURL = UserDefaults.standard.string(forKey: "RollbackURL").flatMap(URL.init(string:))
+    #else
+    static let debugURL: URL? = nil
+    #endif
+
+    static let home = debugURL ?? URL(string: "https://\(productionHost)/?source=ios")!
+    static let siteHost = debugURL?.host ?? productionHost
 
     private var webView: WKWebView!
     private let refresh = UIRefreshControl()
@@ -18,7 +28,7 @@ final class WebViewController: UIViewController {
         let config = WKWebViewConfiguration()
         // Only Rollback's site navigates inside the app (see WKAppBoundDomains in Info.plist).
         // iOS needs this before the site's service worker runs, which makes Home open offline.
-        config.limitsNavigationsToAppBoundDomains = true
+        config.limitsNavigationsToAppBoundDomains = Self.debugURL == nil   // a local debug server isn't app-bound
         config.websiteDataStore = .default()          // keeps you logged in between launches
         config.applicationNameForUserAgent = "RollbackiOS/1.0"
 
