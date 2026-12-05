@@ -7,7 +7,7 @@
   {% if is_demo %}<div class="warn" style="margin:0">This is the shared demo, so settings are read-only here. <a href="{{ url_for('signup') }}">Create your own account</a> to save your business details.</div>{% endif %}
   {% if is_owner %}
   <a class="card" href="{{ url_for('team') }}" style="display:flex;justify-content:space-between;align-items:center;text-decoration:none">
-    <span><b>Team</b><br><span class="small muted">Invite drivers, reset their passwords, remove access.</span></span><span class="btn small ghost">Open</span></a>
+    <span><b>Drivers</b><br><span class="small muted">Join code, approvals, invites, password resets, removing access.</span></span><span class="btn small ghost">Open</span></a>
   <form class="card stack" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="business">
     <h2 style="margin-top:0">Business</h2>

@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at TEXT,
     email_verified_at TEXT,
     name          TEXT NOT NULL DEFAULT '',
-    disabled      INTEGER NOT NULL DEFAULT 0
+    disabled      INTEGER NOT NULL DEFAULT 0,
+    approved      INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS invites (
@@ -258,12 +259,15 @@ def _migrate(conn) -> None:
         ("users", "name", "TEXT NOT NULL DEFAULT ''"),
         ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
         ("trips", "recurring_id", "BIGINT"),
+        ("users", "approved", "INTEGER NOT NULL DEFAULT 1"),   # drivers who signed up with a code wait at 0
+        ("orgs", "join_code", "TEXT"),
     ]:
         if not _has_column(conn, table, column):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             conn.commit()
     # One scheduled trip per weekly rule per day, even if two requests make them at once.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS trips_recurring_day ON trips(recurring_id, trip_date)")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS orgs_join_code ON orgs(join_code)")
     conn.commit()
 
 
@@ -322,7 +326,7 @@ def org(org_id: int):
     return q("SELECT * FROM orgs WHERE id = ?", (org_id,), one=True)
 
 
-ORG_FIELDS = {"name", "onboarded", "legal_name", "owner_name", "address", "ai_provider", "ai_key_enc"}
+ORG_FIELDS = {"name", "onboarded", "legal_name", "owner_name", "address", "ai_provider", "ai_key_enc", "join_code"}
 
 
 def update_org(org_id: int, **fields) -> None:
@@ -333,9 +337,24 @@ def update_org(org_id: int, **fields) -> None:
     run(f"UPDATE orgs SET {cols} WHERE id = ?", (*fields.values(), org_id))
 
 
-def create_user(org_id: int, email: str, password_hash: str, role: str = "owner", name: str = "") -> int:
-    return insert("INSERT INTO users(org_id, email, password_hash, role, name, created_at) VALUES(?,?,?,?,?,?)",
-                  (org_id, email.strip().lower(), password_hash, role, name.strip()[:120], now()))
+def create_user(org_id: int, email: str, password_hash: str, role: str = "owner", name: str = "",
+                approved: bool = True) -> int:
+    return insert("INSERT INTO users(org_id, email, password_hash, role, name, approved, created_at) "
+                  "VALUES(?,?,?,?,?,?,?)",
+                  (org_id, email.strip().lower(), password_hash, role, name.strip()[:120], int(approved), now()))
+
+
+def approve_user(user_id: int) -> None:
+    run("UPDATE users SET approved = 1 WHERE id = ?", (user_id,))
+
+
+def pending_drivers(org_id: int):
+    return q("SELECT * FROM users WHERE org_id = ? AND role = 'driver' AND approved = 0 ORDER BY created_at",
+             (org_id,))
+
+
+def org_by_join_code(code: str):
+    return q("SELECT * FROM orgs WHERE join_code = ?", (code,), one=True)
 
 
 def org_users(org_id: int):

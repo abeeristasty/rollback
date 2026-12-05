@@ -74,6 +74,7 @@ TABS = [
     {"endpoint": "plan", "label": "Log a trip", "icon": "map"},
     {"endpoint": "trip_list", "label": "Trips", "icon": "list"},
     {"endpoint": "vehicle_list", "label": "Fleet", "icon": "truck"},
+    {"endpoint": "team", "label": "Drivers", "icon": "users"},
     {"endpoint": "reports", "label": "IRS reports", "icon": "file"},
     {"endpoint": "settings", "label": "Settings", "icon": "gear"},
 ]
@@ -85,6 +86,10 @@ DRIVER_TABS = [
     {"endpoint": "reimbursements", "label": "Reimbursement", "icon": "file"},
     {"endpoint": "settings", "label": "Settings", "icon": "gear"},
 ]
+
+# Phones get a five-slot tab bar; the rest goes under "More".
+OWNER_MOBILE = ["dashboard", "trip_list", "plan", "team"]
+DRIVER_MOBILE = ["dashboard", "trip_list", "plan", "reimbursements"]
 
 db.init_db()
 app.teardown_appcontext(db.close_db)
@@ -114,6 +119,9 @@ def portal_context():
         "business_name": o["name"] if o else "",
         "is_demo": bool(o and o["is_demo"]),
         "tabs": TABS if auth.is_owner() else DRIVER_TABS,
+        "mobile_tabs": _mobile_tabs()[0],
+        "more_tabs": _mobile_tabs()[1],
+        "pending_count": len(db.pending_drivers(org_id())) if (o and auth.is_owner() and not o["is_demo"]) else 0,
         "is_owner": auth.is_owner(),
         "current_user": auth.current_user(),
         "csrf_token": auth.csrf_token,
@@ -121,6 +129,13 @@ def portal_context():
         "demo_mode": DEMO_MODE,
         "allow_signup": ALLOW_SIGNUP,
     }
+
+
+def _mobile_tabs() -> tuple[list, list]:
+    tabs = TABS if auth.is_owner() else DRIVER_TABS
+    keep = OWNER_MOBILE if auth.is_owner() else DRIVER_MOBILE
+    by = {t["endpoint"]: t for t in tabs}
+    return [by[e] for e in keep if e in by], [t for t in tabs if t["endpoint"] not in keep]
 
 
 @app.template_filter("money")
@@ -159,7 +174,16 @@ def load_signed_in_user():
         flash("Your access to this business was removed. Ask the owner if that's a mistake.")
         return redirect(url_for("login"))
     session["role"] = u["role"] or "owner"
+    if u["role"] == "driver" and not u["approved"] and request.endpoint not in WAITING_OK:
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "The owner hasn't approved your account yet."}), 403
+        return redirect(url_for("waiting"))
     return None
+
+
+# Pages a driver can open while the owner hasn't approved them yet.
+WAITING_OK = {"waiting", "logout", "legal", "static", "manifest", "service_worker", "apple_touch_icon", "offline",
+              "verify_pending", "verify_resend", "verify_email", "healthz", "login", "signup"}
 
 
 # Pages an account whose email isn't verified yet can still open.
@@ -268,11 +292,23 @@ def signup():
         # Always show the form, even from inside the demo; signing up logs that session out.
         return render_template("signup.html", form={}, errors=[], signed_in_as=auth.current_user())
     f = request.form
+    role = "driver" if f.get("role") == "driver" else "owner"
     email, business = f.get("email", "").strip().lower(), f.get("business_name", "").strip()[:120]
     password = f.get("password", "")
     errors = []
-    if not business:
+    join_org = None
+    if role == "owner" and not business:
         errors.append("Enter your business name.")
+    if role == "driver":
+        if not f.get("name", "").strip():
+            errors.append("Enter your name, so the owner knows who's asking to join.")
+        code = _clean_code(f.get("join_code", ""))
+        if auth.over_limit("join-code", 15):
+            errors.append("Too many tries. Wait 10 minutes and try again.")
+        else:
+            join_org = db.org_by_join_code(code) if code else None
+            if not join_org or join_org["is_demo"]:
+                errors.append("That join code doesn't match a business. Ask the owner for the code on their Drivers tab.")
     if not _email_ok(email):
         errors.append("Enter a valid email address.")
     if len(password) < auth.MIN_PASSWORD:
@@ -283,6 +319,15 @@ def signup():
         errors.append("There's already an account with that email. Log in instead.")
     if errors:
         return render_template("signup.html", form=f, errors=errors, signed_in_as=auth.current_user()), 400
+    if role == "driver":
+        uid = db.create_user(join_org["id"], email, auth.hash_password(password), role="driver",
+                             name=f.get("name", ""), approved=False)
+        if not mailer.enabled():
+            db.mark_verified(uid)
+        auth.log_in(db.user(uid), remember=bool(f.get("remember")))
+        if mailer.enabled():
+            _send_verification(db.user(uid))
+        return redirect(url_for("waiting"))
     oid = db.create_org(business)
     uid = db.create_user(oid, email, auth.hash_password(password))
     if not mailer.enabled():
@@ -1343,7 +1388,72 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-@app.route("/team", methods=["GET", "POST"])
+JOIN_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
+
+
+def _clean_code(raw: str) -> str:
+    return "".join(c for c in (raw or "").upper() if c.isalnum())[:8]
+
+
+def _join_code(org) -> str:
+    """The business's join code, made the first time it's needed."""
+    if org["join_code"]:
+        return org["join_code"]
+    for _ in range(10):
+        code = "".join(secrets.choice(JOIN_ALPHABET) for _ in range(8))
+        if not db.org_by_join_code(code):
+            db.update_org(org["id"], join_code=code)
+            return code
+    raise RuntimeError("couldn't make a unique join code")
+
+
+@app.get("/team")
+def team_old_url():
+    return redirect(url_for("team"))
+
+
+@app.post("/drivers/code")
+@auth.owner_required
+def new_join_code():
+    if auth.is_demo_session():
+        flash("The shared demo can't change its join code.")
+        return redirect(url_for("team"))
+    db.update_org(org_id(), join_code=None)
+    _join_code(db.org(org_id()))
+    flash("New join code made. The old one stops working; drivers who already joined aren't affected.")
+    return redirect(url_for("team"))
+
+
+@app.post("/drivers/<int:user_id>/approve")
+@auth.owner_required
+def approve_driver(user_id):
+    u = _team_member(user_id)
+    db.approve_user(u["id"])
+    flash(f"{u['name'] or u['email']} can log trips now.")
+    return redirect(url_for("team"))
+
+
+@app.post("/drivers/<int:user_id>/decline")
+@auth.owner_required
+def decline_driver(user_id):
+    u = _team_member(user_id)
+    if u["approved"]:
+        abort(400)
+    db.delete_user(u["id"])
+    flash(f"Declined {u['email']}. Their account was removed.")
+    return redirect(url_for("team"))
+
+
+@app.get("/waiting")
+@auth.login_required
+def waiting():
+    u = db.user(session["uid"])
+    if not (u["role"] == "driver" and not u["approved"]):
+        return redirect(url_for("dashboard"))
+    return render_template("waiting.html", business=db.org(u["org_id"])["name"], email=u["email"])
+
+
+@app.route("/drivers", methods=["GET", "POST"])
 @auth.owner_required
 def team():
     new_link = None
@@ -1376,8 +1486,10 @@ def team():
     counts = {}
     for t in db.trips(org_id(), year=year):
         counts[t["driver"]] = counts.get(t["driver"], 0) + 1
-    return render_template("team.html", members=members, invites=db.pending_invites(org_id()), new_link=new_link,
-                           counts=counts, year=year, reset_link=session.pop("reset_link", None))
+    o = db.org(org_id())
+    return render_template("team.html", members=[m for m in members if m["approved"]], invites=db.pending_invites(org_id()),
+                           new_link=new_link, counts=counts, year=year, reset_link=session.pop("reset_link", None),
+                           requests=db.pending_drivers(org_id()), join_code=_join_code(o))
 
 
 @app.post("/team/invites/<int:invite_id>/revoke")
