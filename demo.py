@@ -73,6 +73,7 @@ def ensure_demo(password: str | None = None) -> dict:
         if password:
             db.set_password(existing["id"], auth.hash_password(password))
         _ensure_extras(existing["org_id"])
+        _ensure_incident(existing["org_id"])
         return existing
     password = password or secrets.token_urlsafe(12)
     org_id = db.create_org(ORG_NAME, is_demo=True)
@@ -129,7 +130,35 @@ def ensure_demo(password: str | None = None) -> dict:
                                  purpose=PURPOSES[stop].format(c="Summit Office Supply")), DEV_EMAIL)
     db.update_org(org_id, onboarded=1)
     _ensure_extras(org_id)
+    _ensure_incident(org_id)
     return db.user_by_email(DEV_EMAIL)
+
+
+def _ensure_incident(org_id: int) -> None:
+    """One sample accident with photos and a filled-in claim (added once; older demos get it on next login)."""
+    if db.incidents(org_id):
+        return
+    van = next((v for v in db.vehicles(org_id, include_inactive=True) if v["name"] == "Transit 1"), None)
+    if not van:
+        return
+    t = next((x for x in db.trips(org_id, vehicle_id=van["id"], limit=60) if x["kind"] == "business"), None)
+    if not t:
+        return
+    iid = db.add_incident(org_id, {
+        "trip_id": t["id"], "vehicle_id": van["id"], "driver": t["driver"], "occurred_on": t["trip_date"],
+        "occurred_time": "14:20", "location": "Route 10 at Eisenhower Pkwy, Livingston NJ (sample)",
+        "description": ("Stopped at the red light heading east on Route 10. A sedan behind us didn't stop in time "
+                        "and hit the rear of the van at low speed. No one was hurt. We moved to the shoulder, "
+                        "called the police and swapped insurance details. (Sample incident for the demo.)"),
+        "injuries": "", "police_department": "Livingston Police Department", "police_report": "LPD-0000 (sample)",
+        "other_name": "Sample Driver", "other_phone": "(555) 010-0000", "other_insurer": "Sample Mutual Insurance",
+        "other_policy": "SM-000000 (sample)", "other_vehicle": "Gray sedan", "other_plate": "NJ SAMPLE",
+        "witnesses": "Pedestrian at the corner; contact details on the police report.",
+        "damage": "Rear bumper dented, right tail light cracked.", "estimate_cents": 124000,
+        "insurer": "Sample Commercial Auto", "claim_number": "CLM-0000 (sample)", "status": "filed"}, DEV_EMAIL)
+    for label, img in (("Rear bumper", _damage_png(1)), ("Scene", _damage_png(2))):
+        db.add_attachment(org_id, "incident", "image/png", img, t["driver"], incident_id=iid, trip_id=t["id"],
+                          label=label)
 
 
 # ---------- everything else, so every page of the demo has something on it ----------
@@ -263,6 +292,22 @@ def _receipt_png(cents: int) -> bytes:
             return 20
         return 250 if (x + y) % 97 else 238
     return _png(240, 230, px)
+
+
+def _damage_png(seed: int) -> bytes:
+    """A simple photo stand-in: a vehicle panel with a dent and a crack line."""
+    rng = random.Random(seed)
+    cx, cy = rng.randint(90, 150), rng.randint(70, 100)
+    def px(x, y):
+        if y > 150:
+            return 70                       # road
+        d2 = (x - cx) ** 2 + ((y - cy) * 1.6) ** 2
+        if d2 < 900:
+            return 95 + int(d2 / 12)        # dent shading
+        if abs((x - cx) - (y - cy) * 2) < 2 and abs(x - cx) < 60:
+            return 40                       # crack
+        return 185 + (x // 40) % 2 * 8      # panel
+    return _png(240, 180, px)
 
 
 def _odometer_png() -> bytes:

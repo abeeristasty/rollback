@@ -225,10 +225,12 @@
       ("Fleet", "years & odometers", url_for("vehicle_list"), "truck", "t1", "fleet vehicles odometer"),
       ("Drivers", "join code · approvals", url_for("team"), "users", "t0", "team drivers invite members people join code approve"),
       ("Reimbursement", "monthly statements", url_for("reimbursements"), "file", "t2", "reimbursement pay statement employee monthly"),
+      ("Incidents", "accidents · claims", url_for("incident_list"), "alert", "t4", "incident accident crash insurance claim police report"),
       ("Settings", "business · password", url_for("settings"), "gear", "t3", "settings account password business"),
     ] %}{% else %}{% set tools = [
       ("Reimbursement", "this month", url_for("reimbursements"), "file", "t0", "reimbursement pay statement monthly"),
       ("My trips", "{:,}".format(totals.trips) ~ " logged", url_for("trip_list"), "list", "t2", "trips list history edit"),
+      ("Incidents", "accidents · claims", url_for("incident_list"), "alert", "t4", "incident accident crash insurance claim police report"),
       ("Odometer trip", "log by readings", url_for("new_trip"), "repeat", "t5", "odometer manual trip readings"),
       ("Download", "my trips (CSV)", url_for("export_data"), "down", "t3", "csv export download my data"),
       ("Settings", "password", url_for("settings"), "gear", "t1", "settings password account"),

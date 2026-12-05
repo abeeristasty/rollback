@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}{{ "Incident" if incident else "Report an accident" }}{% endblock %}
+{% block head %}
+<style>
+  .grp h2 { margin: 0 0 0.2rem; font-size: 1rem; }
+  .grp .hint2 { color: var(--muted); font-size: 0.82rem; margin: 0 0 0.6rem; }
+  .tripbox { display: flex; gap: 0.8rem; align-items: center; background: var(--ink); color: #fff; border-radius: 14px; padding: 0.85rem 1rem; margin-bottom: 1rem; }
+  .tripbox .s { color: #a3a3a3; font-size: 0.82rem; }
+  .tripbox .btn { margin-left: auto; background: #fff; color: var(--ink); border-color: #fff; flex: none; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">{{ "Incident report" if incident else "Accident on a trip" }}</p>
+    <h1>{{ "Incident on " ~ incident.occurred_on if incident else "Report an accident" }}</h1>
+    <p class="sub">Write down what happened while it's fresh. The printed report pairs it with this trip's log record, which shows it was business travel.</p></div>
+  {% if incident %}
+  <div class="actions">
+    <a class="btn" href="{{ url_for('incident_report', incident_id=incident.id) }}" target="_blank"><svg class="i"><use href="#i-print"/></svg>Print report</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="warn" style="margin-bottom:1rem"><b>Safety first.</b> If anyone is hurt, call 911. Then call the police so there's a report, take photos, and swap insurance details with the other driver.</div>
+
+{% if trip %}
+<div class="tripbox">
+  <div><b>{{ trip.origin|short }} → {{ trip.destination|short }}</b>
+    <div class="s">{{ trip.trip_date }} · {{ trip.vehicle_name }} · {{ trip.kind }}{% if trip.purpose %} · {{ trip.purpose }}{% endif %}</div></div>
+  <a class="btn small" href="{{ url_for('edit_trip', trip_id=trip.id) if trip.status == 'completed' else url_for('dashboard') }}">Trip</a>
+</div>
+{% endif %}
+
+{% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+<form method="post" enctype="multipart/form-data" style="display:grid;gap:1rem;max-width:760px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="card stack grp">
+    <h2>What happened</h2>
+    <div class="row2">
+      <div><label for="occurred_on">Date</label><input id="occurred_on" name="occurred_on" type="date" required value="{{ form.occurred_on or '' }}"></div>
+      <div><label for="occurred_time">Time <span class="hint">(about)</span></label><input id="occurred_time" name="occurred_time" type="time" value="{{ form.occurred_time or '' }}"></div>
+    </div>
+    <label for="location">Where</label><input id="location" name="location" type="text" value="{{ form.location or '' }}" placeholder="Street and cross street, town">
+    <label for="vehicle_id">Vehicle</label>
+    <select id="vehicle_id" name="vehicle_id">{% for v in vehicles %}<option value="{{ v.id }}" {{ "selected" if (form.vehicle_id|string) == (v.id|string) }}>{{ v.name }}</option>{% endfor %}</select>
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="4" required placeholder="e.g. Stopped at the light on Route 10; a sedan rear-ended the van at low speed.">{{ form.description or '' }}</textarea>
+    <label for="injuries">Injuries <span class="hint">(leave blank if none)</span></label>
+    <textarea id="injuries" name="injuries" rows="2" placeholder="Who was hurt and how. Drivers hurt on the job may be covered by workers' comp.">{{ form.injuries or '' }}</textarea>
+  </div>
+
+  <div class="card stack grp">
+    <h2>Police</h2>
+    <div class="row2">
+      <div><label for="police_department">Department</label><input id="police_department" name="police_department" type="text" value="{{ form.police_department or '' }}" placeholder="e.g. Livingston PD"></div>
+      <div><label for="police_report">Report number</label><input id="police_report" name="police_report" type="text" value="{{ form.police_report or '' }}"></div>
+    </div>
+  </div>
+
+  <div class="card stack grp">
+    <h2>Other driver</h2>
+    <p class="hint2">Leave blank if no other vehicle was involved.</p>
+    <div class="row2">
+      <div><label for="other_name">Name</label><input id="other_name" name="other_name" type="text" value="{{ form.other_name or '' }}"></div>
+      <div><label for="other_phone">Phone</label><input id="other_phone" name="other_phone" type="text" inputmode="tel" value="{{ form.other_phone or '' }}"></div>
+    </div>
+    <div class="row2">
+      <div><label for="other_insurer">Insurance company</label><input id="other_insurer" name="other_insurer" type="text" value="{{ form.other_insurer or '' }}"></div>
+      <div><label for="other_policy">Policy number</label><input id="other_policy" name="other_policy" type="text" value="{{ form.other_policy or '' }}"></div>
+    </div>
+    <div class="row2">
+      <div><label for="other_vehicle">Vehicle</label><input id="other_vehicle" name="other_vehicle" type="text" value="{{ form.other_vehicle or '' }}" placeholder="Make, model, color"></div>
+      <div><label for="other_plate">Plate</label><input id="other_plate" name="other_plate" type="text" value="{{ form.other_plate or '' }}"></div>
+    </div>
+    <label for="witnesses">Witnesses <span class="hint">(names and how to reach them)</span></label>
+    <textarea id="witnesses" name="witnesses" rows="2">{{ form.witnesses or '' }}</textarea>
+  </div>
+
+  <div class="card stack grp">
+    <h2>Damage and your claim</h2>
+    <label for="damage">Damage to your vehicle</label>
+    <textarea id="damage" name="damage" rows="2" placeholder="e.g. Rear bumper and tail light">{{ form.damage or '' }}</textarea>
+    <div class="row2">
+      <div><label for="estimate">Estimated repair cost <span class="hint">($)</span></label><input id="estimate" name="estimate" type="text" inputmode="decimal" value="{{ form.estimate or '' }}" placeholder="0.00"></div>
+      <div><label for="status">Claim status</label>
+        <select id="status" name="status">{% for k, l in statuses.items() %}<option value="{{ k }}" {{ "selected" if form.status == k }}>{{ l }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="row2">
+      <div><label for="insurer">Your insurer</label><input id="insurer" name="insurer" type="text" value="{{ form.insurer or '' }}"></div>
+      <div><label for="claim_number">Claim number</label><input id="claim_number" name="claim_number" type="text" value="{{ form.claim_number or '' }}"></div>
+    </div>
+  </div>
+
+  {% if not incident %}
+  <div class="card stack grp">
+    <h2>Photos</h2>
+    <p class="hint2">The scene, the damage, the other car and its plate, their insurance card. Up to 10 now; add more later.</p>
+    <input type="file" name="photos" accept="image/*,application/pdf" multiple data-shrink>
+  </div>
+  {% endif %}
+
+  <div class="actions"><button class="btn" type="submit">{{ "Save changes" if incident else "Save incident" }}</button>
+    <a class="btn ghost" href="{{ url_for('incident_list') if incident else (url_for('edit_trip', trip_id=trip.id) if trip and trip.status == 'completed' else url_for('dashboard')) }}">Cancel</a></div>
+</form>
+
+{% if incident %}
+<h2 id="photos">Photos</h2>
+<div class="card">
+  {% if photos %}
+  <div class="thumbs" style="margin-bottom:0.8rem">
+    {% for a in photos %}
+      <div class="thumb">
+        {% if a.content_type.startswith("image/") and a.content_type != "image/heic" %}
+          <a href="{{ url_for('file_view', att_id=a.id) }}" target="_blank"><img src="{{ url_for('file_view', att_id=a.id) }}" alt="Incident photo" loading="lazy"></a>
+        {% else %}<a class="doc" href="{{ url_for('file_view', att_id=a.id) }}" target="_blank">{{ "PDF" if a.content_type == "application/pdf" else "Photo" }}</a>{% endif %}
+        <form method="post" action="{{ url_for('file_delete', att_id=a.id) }}" onsubmit="return confirm('Remove this photo?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('incident_detail', incident_id=incident.id) }}#photos">
+          <button class="linkbtn tiny" type="submit">Remove</button></form>
+      </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="small muted" style="margin-top:0">No photos yet.</p>{% endif %}
+  <form method="post" enctype="multipart/form-data" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="section" value="photos">
+    <input type="file" name="photos" accept="image/*,application/pdf" multiple data-shrink required style="flex:1;min-width:12rem">
+    <button class="btn small" type="submit">Add photos</button>
+  </form>
+</div>
+{% if is_owner %}
+<form method="post" action="{{ url_for('delete_incident', incident_id=incident.id) }}" onsubmit="return confirm('Delete this incident and its photos? This cannot be undone.')" style="margin-top:1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger small" type="submit">Delete incident</button></form>
+{% endif %}
+{% endif %}
+{% endblock %}

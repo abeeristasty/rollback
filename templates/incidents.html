@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Incidents{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">Accidents on trips</p><h1>Incidents</h1>
+    <p class="sub">Each one is tied to the trip it happened on, so the report shows it was business travel. To report a new one, open the trip and tap <b>Report an accident</b>.</p></div>
+  <div class="actions"><a class="btn ghost" href="{{ url_for('trip_list') }}">Choose a trip</a></div>
+</div>
+{% if incidents %}
+<div class="card flush">
+  {% for i in incidents %}
+    <a class="inc" href="{{ url_for('incident_detail', incident_id=i.id) }}">
+      <span class="d"><b>{{ i.occurred_on[5:].replace("-", "/") }}</b>{{ i.occurred_on[:4] }}</span>
+      <span class="w"><b>{{ i.location or "Location not given" }}</b>
+        <span class="small muted">{{ i.vehicle_name or "Vehicle" }}{% if is_owner %} · {{ i.driver }}{% endif %} · {{ i.description[:90] }}{{ "…" if i.description|length > 90 }}</span></span>
+      <span class="pill {{ 'ok' if i.status in ('paid', 'closed') else '' }}">{{ statuses[i.status] }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% else %}
+  <div class="card" style="text-align:center;padding:2.2rem">
+    <p class="muted" style="margin:0 0 1rem">No incidents. Hopefully it stays that way.</p>
+    <a class="btn ghost" href="{{ url_for('trip_list') }}">Go to trips</a>
+  </div>
+{% endif %}
+<style>
+  .inc { display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--line); text-decoration: none; color: inherit; }
+  .inc:last-child { border-bottom: 0; } .inc:hover { background: var(--hover); }
+  .inc .d { width: 3.2rem; flex: none; text-align: center; font-size: 0.72rem; color: var(--muted); }
+  .inc .d b { display: block; font-size: 1rem; color: var(--ink); }
+  .inc .w { flex: 1 1 0; width: 0; } .inc .w b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inc .w .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+{% endblock %}

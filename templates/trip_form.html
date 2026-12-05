@@ -69,6 +69,16 @@
   </form>
 
   {% if trip %}
+    <h2 id="incidents">Accidents</h2>
+    <div class="card" style="display:flex;align-items:center;gap:0.8rem;flex-wrap:wrap">
+      <div style="flex:1;min-width:14rem">
+        {% if trip_incidents %}
+          {% for x in trip_incidents %}<div><a href="{{ url_for('incident_detail', incident_id=x.id) }}"><b>Incident on {{ x.occurred_on }}</b></a> <span class="small muted">· {{ x.location }}</span></div>{% endfor %}
+        {% else %}<span class="small muted">If something happened on this trip, record it here. The report shows it was business travel, for your insurer.</span>{% endif %}
+      </div>
+      <a class="btn {{ 'ghost' if trip_incidents }}" href="{{ url_for('new_incident', trip_id=trip.id) }}">Report an accident</a>
+    </div>
+
     <h2 id="receipts">Receipts</h2>
     <div class="card">
       <p class="small muted" style="margin:0 0 0.8rem">Photos of toll, parking or other receipts for this trip. They're kept with your records and included in the export.</p>
