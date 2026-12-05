@@ -21,23 +21,24 @@
 </form>
 
 {% if trips %}
-<div class="grid" style="margin-bottom:1rem">
+<div class="grid stats3" style="margin-bottom:1rem">
   <div class="card stat"><div class="l">Trips</div><div class="n">{{ "{:,}".format(trips|length) }}</div></div>
   <div class="card stat"><div class="l">Miles</div><div class="n">{{ total_miles|mi }}</div></div>
   <div class="card stat"><div class="l">Money back</div><div class="n money">{{ total_value|money }}</div></div>
 </div>
-<div class="table-wrap"><table>
+<div class="table-wrap"><table class="stack-sm">
   <thead><tr><th>Date</th><th>Trip</th><th>Type</th><th class="num">Miles</th><th class="num">Back</th><th></th></tr></thead>
   <tbody>
   {% for t in trips %}
     <tr>
-      <td class="small" style="white-space:nowrap">{{ t.trip_date }}</td>
-      <td><b style="font-weight:600">{{ t.origin|short }} → {{ t.destination|short }}</b>
+      <td class="small hide-sm" style="white-space:nowrap">{{ t.trip_date }}</td>
+      <td class="td-trip"><b style="font-weight:600">{{ t.origin|short }} → {{ t.destination|short }}</b>
         <div class="sub2">{{ t.vehicle_name }}{% if t.purpose %} · {{ t.purpose }}{% endif %}{% if t.id in edited %} · edited{% endif %}{% if clips.get(t.id) %} · 📎 {{ clips[t.id] }} receipt{{ "s" if clips[t.id] > 1 }}{% endif %}</div></td>
-      <td><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
-      <td class="num">{{ t.miles|mi }}<div class="sub2">{{ sources.get(t.miles_source, t.miles_source) }}</div></td>
-      <td class="num money" style="font-weight:650">{{ t.value|money if t.value is not none else "—" }}</td>
-      <td style="white-space:nowrap;text-align:right">
+      <td class="hide-sm"><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
+      <td class="num hide-sm">{{ t.miles|mi }}<div class="sub2">{{ sources.get(t.miles_source, t.miles_source) }}</div></td>
+      <td class="td-meta meta-cell">{{ t.trip_date[5:].replace("-", "/") }} <span class="pill {{ t.kind }}" style="height:18px;font-size:0.66rem">{{ t.kind }}</span> {{ t.miles|mi }} mi</td>
+      <td class="num money td-back" style="font-weight:650">{{ t.value|money if t.value is not none else "—" }}</td>
+      <td class="td-act" style="white-space:nowrap;text-align:right">
         {% if t.dest_lat is not none %}<form method="post" action="{{ url_for('repeat_trip', trip_id=t.id) }}" style="display:inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ url_for('trip_list', year=year) }}">
           <button class="btn small ghost" type="submit" title="Log this route again today"><svg class="i"><use href="#i-repeat"/></svg></button></form>{% endif %}

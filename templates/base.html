@@ -136,6 +136,51 @@
     .seg input:checked + span { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.1); }
     .seg input:focus-visible + span { outline: 2px solid var(--ink); }
     details summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }
+    /* phones and the iPhone app */
+    html { -webkit-tap-highlight-color: transparent; }
+    a, button, label, summary { touch-action: manipulation; }
+    .shell > div { min-width: 0; }   /* lets wide tables scroll inside their box instead of widening the page */
+    .nbadge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--money); color: #fff; font: 700 0.7rem/20px var(--font); text-align: center; }
+    .topbiz { color: #a3a3a3; font-size: 0.82rem; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tabbar button { all: unset; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8a8a8a; font-size: 0.66rem; font-weight: 560; padding: 0.3rem 0; cursor: pointer; }
+    .tabbar button.active { color: #fff; }
+    .tabbar .ic { position: relative; display: grid; place-items: center; height: 30px; }
+    .tabbar .ic .nbadge { position: absolute; top: -2px; right: -12px; margin: 0; min-width: 16px; height: 16px; line-height: 16px; font-size: 0.6rem; padding: 0 4px; }
+    dialog.moresheet { border: 0; padding: 0.6rem 0.6rem calc(0.6rem + env(safe-area-inset-bottom)); margin: auto auto 0; width: 100%; max-width: 520px; border-radius: 20px 20px 0 0; background: #141414; color: #fff; }
+    dialog.moresheet::backdrop { background: rgba(0,0,0,.5); }
+    dialog.moresheet[open] { animation: up .2s cubic-bezier(.2,.8,.3,1); }
+    @keyframes up { from { transform: translateY(30px); opacity: 0; } }
+    .moresheet .who { padding: 0.7rem 0.8rem 0.9rem; border-bottom: 1px solid #262626; margin-bottom: 0.3rem; }
+    .moresheet .who b { display: block; } .moresheet .who span { color: #8a8a8a; font-size: 0.82rem; }
+    .moresheet a, .moresheet form button, .moresheet .close { display: flex; align-items: center; gap: 0.8rem; width: 100%; box-sizing: border-box; padding: 0.85rem 0.8rem; border-radius: 12px; color: #e5e5e5; text-decoration: none; font: inherit; font-size: 0.98rem; background: none; border: 0; cursor: pointer; text-align: left; }
+    .moresheet a.active, .moresheet a:active { background: #262626; color: #fff; }
+    .moresheet .close { justify-content: center; color: #a3a3a3; margin-top: 0.3rem; border-top: 1px solid #262626; border-radius: 0; }
+    @media (max-width: 900px) {
+      /* 16px inputs stop iPhone Safari zooming in when a field is tapped */
+      input[type=text], input[type=date], input[type=number], input[type=email], input[type=password], input[type=search], select, textarea { font-size: 16px; }
+      .page-head { margin-bottom: 1rem; }
+      .page-head .actions .btn { height: 38px; }
+      h2 { margin-top: 1.6rem; }
+      .card { padding: 1rem; }
+    }
+    /* Trips list as cards on phones */
+    @media (max-width: 640px) {
+      table.stack-sm, table.stack-sm tbody { display: block; }
+      table.stack-sm thead { display: none; }
+      table.stack-sm tr { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "trip back" "meta act"; gap: 0.25rem 0.75rem; padding: 0.8rem 0.95rem; border-bottom: 1px solid var(--line); }
+      table.stack-sm tr:last-child { border-bottom: 0; }
+      table.stack-sm td { display: block; border: 0; padding: 0; }
+      table.stack-sm .td-trip { grid-area: trip; min-width: 0; }
+      table.stack-sm .td-back { grid-area: back; font-size: 1rem; }
+      table.stack-sm .td-meta { grid-area: meta; display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 0.8rem; }
+      table.stack-sm .td-act { grid-area: act; align-self: center; }
+      table.stack-sm .hide-sm { display: none !important; }
+      .stats3 { grid-template-columns: repeat(3, 1fr) !important; gap: 0.5rem !important; }
+      .stats3 .card { padding: 0.7rem 0.75rem; }
+      .stats3 .stat .n { font-size: 1.15rem; }
+    }
+    .show-sm, .meta-cell { display: none; }
+    @media (max-width: 640px) { .show-sm { display: inline; } }
     .thumbs { display: flex; gap: 0.6rem; flex-wrap: wrap; }
     .thumb { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
     .thumb img, .thumb .doc { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: grid; place-items: center; background: #fafafa; font-weight: 700; color: var(--muted); text-decoration: none; }
@@ -153,6 +198,7 @@
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
   <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20a6.5 6.5 0 0 0-4-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
@@ -171,7 +217,7 @@
     <nav aria-label="Main">
       {% for tab in tabs %}
         <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}" {% if request.endpoint == tab.endpoint %}aria-current="page"{% endif %}>
-          <svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{{ tab.label }}</a>
+          <svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{{ tab.label }}{% if tab.endpoint == "team" and pending_count %}<span class="nbadge">{{ pending_count }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
     <div class="grow"></div>
@@ -188,10 +234,7 @@
   <div>
     <header class="topbar">
       <a class="logo" href="{{ url_for('dashboard') }}"><span class="logo-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>{{ app_name }}</a>
-      <form method="post" action="{{ url_for('logout') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Log out</button>
-      </form>
+      <span class="topbiz">{{ business_name }}</span>
     </header>
     <main>
       {% if is_demo %}
@@ -210,13 +253,26 @@
 </div>
 
 <nav class="tabbar" aria-label="Main">
-  {% for tab in tabs if tab.endpoint != "settings" %}
+  {% for tab in mobile_tabs %}
     <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}{{ ' cta' if tab.endpoint == 'plan' }}">
-      {% if tab.endpoint == "plan" %}<span class="dot"><svg class="i"><use href="#i-plus"/></svg></span>{% else %}<svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{% endif %}
-      {{ "Log" if tab.endpoint == "plan" else tab.label.replace("IRS reports", "Reports") }}</a>
+      {% if tab.endpoint == "plan" %}<span class="dot"><svg class="i"><use href="#i-plus"/></svg></span>{% else %}<span class="ic"><svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{% if tab.endpoint == "team" and pending_count %}<span class="nbadge">{{ pending_count }}</span>{% endif %}</span>{% endif %}
+      {{ "Log" if tab.endpoint == "plan" else tab.label.replace("Reimbursement", "Pay") }}</a>
   {% endfor %}
-  <a href="{{ url_for('settings') }}" class="{{ 'active' if request.endpoint == 'settings' }}"><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+  <button type="button" class="{{ 'active' if request.endpoint in more_tabs|map(attribute='endpoint')|list }}" onclick="document.getElementById('more').showModal()">
+    <span class="ic"><svg class="i"><use href="#i-more"/></svg></span>More</button>
 </nav>
+<dialog class="moresheet" id="more" aria-label="More">
+  <div class="who"><b>{{ business_name }}</b><span>{{ current_user }}</span></div>
+  {% for tab in more_tabs %}
+    <a href="{{ url_for(tab.endpoint) }}" class="{{ 'active' if request.endpoint == tab.endpoint }}"><svg class="i"><use href="#i-{{ tab.icon }}"/></svg>{{ tab.label }}</a>
+  {% endfor %}
+  <a href="{{ url_for('legal') }}"><svg class="i"><use href="#i-file"/></svg>Disclaimer</a>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit"><svg class="i"><use href="#i-out"/></svg>Log out</button>
+  </form>
+  <button type="button" class="close" onclick="this.closest('dialog').close()">Close</button>
+</dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
   // ---- installable app: service worker (offline Home, cached assets) ----

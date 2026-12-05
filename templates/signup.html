@@ -1,14 +1,31 @@
 {% extends "login.html" %}
 {% block title %}Create account{% endblock %}
 {% block card %}
+  {% set role = form.role or request.args.get("role") or "owner" %}
   <h1>Create your account</h1>
-  <p class="sub">Then add your vehicles and log trips, in any order.</p>
+  <p class="sub">Who are you signing up as?</p>
   {% if signed_in_as %}<div class="note">You're signed in as {{ signed_in_as }}. Creating a new account signs you out of it.</div>{% endif %}
   {% if errors %}<ul class="errors" role="alert">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-  <form method="post" action="{{ url_for('signup') }}">
+  <form method="post" action="{{ url_for('signup') }}" id="signupform">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="business_name">Business name</label>
-    <input id="business_name" name="business_name" type="text" autocomplete="organization" required autofocus value="{{ form.business_name or '' }}">
+    <div class="roles" role="radiogroup" aria-label="Account type">
+      <label class="role"><input type="radio" name="role" value="owner" {{ "checked" if role != "driver" }}>
+        <span><b>I own a business</b><small>Set up the fleet, invite drivers, get IRS reports.</small></span></label>
+      <label class="role"><input type="radio" name="role" value="driver" {{ "checked" if role == "driver" }}>
+        <span><b>I drive for a business</b><small>Log your trips with a code from the owner.</small></span></label>
+    </div>
+
+    <div data-for="owner">
+      <label for="business_name">Business name</label>
+      <input id="business_name" name="business_name" type="text" autocomplete="organization" value="{{ form.business_name or '' }}">
+    </div>
+    <div data-for="driver">
+      <label for="join_code">Join code <span class="hint">(on the owner's Drivers tab)</span></label>
+      <input id="join_code" name="join_code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="K7QM-2XRP" value="{{ form.join_code or '' }}" style="text-transform:uppercase;letter-spacing:0.08em">
+      <label for="name">Your name</label>
+      <input id="name" name="name" type="text" autocomplete="name" value="{{ form.name or '' }}">
+    </div>
+
     <label for="email">Email</label>
     <input id="email" name="email" type="email" autocomplete="username" required value="{{ form.email or '' }}">
     <label for="password">Password <span class="hint">(10+ characters)</span></label>
@@ -16,8 +33,34 @@
     <label for="password2">Confirm password</label>
     <input id="password2" name="password2" type="password" autocomplete="new-password" required minlength="10">
     <label class="check"><input type="checkbox" name="remember" value="1" checked> Keep me logged in for 30 days</label>
-    <button type="submit">Create account</button>
+    <button type="submit" id="signupbtn">Create account</button>
   </form>
   <p class="legal-note" style="margin-top:0.8rem">By creating an account you accept the <a href="{{ url_for('legal') }}">disclaimer</a>: {{ app_name }} keeps records and isn't tax advice.</p>
   <div class="switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></div>
+  <style>
+    .roles { display: grid; gap: 0.5rem; margin: 0.4rem 0 0.6rem; }
+    .role { display: block; cursor: pointer; margin: 0 !important; }
+    .role input { position: absolute; opacity: 0; pointer-events: none; }
+    .role span { display: block; border: 1.5px solid #dedede; border-radius: 12px; padding: 0.7rem 0.9rem; transition: border-color .15s, box-shadow .15s; }
+    .role b { display: block; font-size: 0.95rem; }
+    .role small { display: block; color: #737373; font-size: 0.8rem; font-weight: 400; margin-top: 1px; }
+    .role input:checked + span { border-color: #0a0a0a; box-shadow: 0 0 0 3px rgba(10,10,10,.08); }
+    .role input:focus-visible + span { outline: 2px solid #0a0a0a; outline-offset: 2px; }
+  </style>
+  <script>
+    (() => {
+      const form = document.getElementById("signupform");
+      const sync = () => {
+        const role = form.querySelector("input[name=role]:checked").value;
+        form.querySelectorAll("[data-for]").forEach(box => {
+          const on = box.dataset.for === role;
+          box.hidden = !on;
+          box.querySelectorAll("input").forEach(i => i.required = on);
+        });
+        document.getElementById("signupbtn").textContent = role === "driver" ? "Ask to join" : "Create account";
+      };
+      form.querySelectorAll("input[name=role]").forEach(r => r.addEventListener("change", sync));
+      sync();
+    })();
+  </script>
 {% endblock %}

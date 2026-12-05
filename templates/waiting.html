@@ -1,0 +1,10 @@
+{% extends "login.html" %}
+{% block title %}Waiting for approval{% endblock %}
+{% block card %}
+  <h1>Almost there</h1>
+  <p class="sub">You've asked to join <b style="color:#0a0a0a">{{ business }}</b> as a driver. The owner approves new drivers on their Drivers tab; once they do, this page opens Rollback.</p>
+  <div class="note">Signed in as {{ email }}. This page checks again every 20 seconds.</div>
+  <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="alt" type="submit">Log out</button></form>
+  <script>setTimeout(() => location.reload(), 20000);</script>
+{% endblock %}
