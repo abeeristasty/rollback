@@ -121,7 +121,7 @@ def portal_context():
         "tabs": TABS if auth.is_owner() else DRIVER_TABS,
         "mobile_tabs": _mobile_tabs()[0],
         "more_tabs": _mobile_tabs()[1],
-        "pending_count": len(db.pending_drivers(org_id())) if (o and auth.is_owner() and not o["is_demo"]) else 0,
+        "pending_count": len(db.pending_drivers(org_id())) if (o and auth.is_owner()) else 0,
         "is_owner": auth.is_owner(),
         "current_user": auth.current_user(),
         "csrf_token": auth.csrf_token,
@@ -178,6 +178,25 @@ def load_signed_in_user():
         if request.path.startswith("/api/"):
             return jsonify({"error": "The owner hasn't approved your account yet."}), 403
         return redirect(url_for("waiting"))
+    return None
+
+
+# The demo is shared by everyone who clicks it, so actions that would take its sample data away from
+# the next visitor (or spend the server's AI credit) are read-only there.
+DEMO_READONLY = {"approve_driver", "decline_driver", "revoke_invite", "remove_member", "restore_member",
+                 "reset_member", "stop_recurring", "file_delete", "new_join_code", "generate_ai_report",
+                 "save_letter_details", "delete_account"}
+
+
+@app.before_request
+def keep_demo_intact():
+    if request.method == "POST" and request.endpoint in DEMO_READONLY and auth.is_demo_session():
+        msg = ("The demo shows a sample report. In your own account, Generate writes a fresh one with AI."
+               if request.endpoint == "generate_ai_report" else
+               "The shared demo keeps its sample data as it is. Create your own account to try that for real.")
+        flash(msg)
+        back = request.referrer or url_for("dashboard")
+        return redirect(back)
     return None
 
 

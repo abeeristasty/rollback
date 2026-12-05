@@ -39,6 +39,11 @@
     .note { background: #f5f5f5; border-radius: 10px; padding: 0.6rem 0.8rem; font-size: 0.85rem; color: #404040; margin-bottom: 1rem; }
     .switch { margin-top: 1.4rem; font-size: 0.9rem; color: var(--muted); text-align: center; }
     .switch a { color: var(--ink); font-weight: 650; }
+    .demo-box { display: flex; align-items: center; gap: 0.9rem; background: #0a0a0a; color: #fff; border-radius: 14px; padding: 0.9rem 1rem; margin: 0 0 1.6rem; }
+    .demo-box b { display: block; font-size: 0.95rem; }
+    .demo-box span { display: block; color: #a3a3a3; font-size: 0.8rem; line-height: 1.4; margin-top: 2px; }
+    .demo-box button { flex: none; width: auto; margin: 0; padding: 0 0.95rem; height: 40px; background: #fff; color: #0a0a0a; border-color: #fff; white-space: nowrap; }
+    @media (max-width: 420px) { .demo-box { flex-direction: column; align-items: stretch; } .demo-box button { width: 100%; } }
     .legal-note { margin: 1rem 0 0; font-size: 0.74rem; color: var(--muted); text-align: center; }
     .legal-note a { color: var(--muted); }
     .or { display: flex; align-items: center; gap: 0.75rem; color: #a3a3a3; font-size: 0.78rem; margin: 1.3rem 0 0; text-transform: uppercase; letter-spacing: 0.08em; }
@@ -59,6 +64,14 @@
   <section class="panel">
     <div class="card">
     {% block card %}
+      {% if demo_mode %}
+        <form method="post" action="{{ url_for('demo_login') }}" class="demo-box">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div><b>See it in action</b>
+            <span>A sample fleet with every page filled in: a year of trips, five vehicles, drivers, photos and an IRS report. No sign-up.</span></div>
+          <button type="submit">Explore the demo</button>
+        </form>
+      {% endif %}
       <h1>Welcome back</h1>
       <p class="sub">Log in to your fleet.</p>
       {% if in_demo %}<div class="note">You're in the demo. Log in with your own account below.</div>{% endif %}
@@ -73,13 +86,6 @@
         <button type="submit">Log in</button>
       </form>
       <div class="switch" style="margin-top:0.8rem"><a href="{{ url_for('forgot_password') }}" style="font-weight:500">Forgot your password?</a></div>
-      {% if demo_mode %}
-        <div class="or">or</div>
-        <form method="post" action="{{ url_for('demo_login') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="alt" type="submit">Explore the demo fleet</button>
-        </form>
-      {% endif %}
       {% if allow_signup %}<div class="switch">New to {{ app_name }}? <a href="{{ url_for('signup') }}">Create an account</a></div>{% endif %}
     {% endblock %}
       <p class="legal-note">Not tax, legal or accounting advice. <a href="{{ url_for('legal') }}">Disclaimer</a></p>
