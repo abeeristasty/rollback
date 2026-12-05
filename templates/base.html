@@ -140,6 +140,11 @@
     html { -webkit-tap-highlight-color: transparent; }
     a, button, label, summary { touch-action: manipulation; }
     .shell > div { min-width: 0; }   /* lets wide tables scroll inside their box instead of widening the page */
+    /* Side safe areas: iPhone Duo unfolded, or a phone on its side, can have insets (or a vertical bar)
+       on the left and right. Keep content and the fixed bars inside them. */
+    body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+    .tabbar { padding-left: max(0.25rem, env(safe-area-inset-left)) !important; padding-right: max(0.25rem, env(safe-area-inset-right)) !important; }
+    dialog.moresheet { padding-left: max(0.6rem, env(safe-area-inset-left)); padding-right: max(0.6rem, env(safe-area-inset-right)); }
     .nbadge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--money); color: #fff; font: 700 0.7rem/20px var(--font); text-align: center; }
     .topbiz { color: #a3a3a3; font-size: 0.82rem; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tabbar button { all: unset; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8a8a8a; font-size: 0.66rem; font-weight: 560; padding: 0.3rem 0; cursor: pointer; }
