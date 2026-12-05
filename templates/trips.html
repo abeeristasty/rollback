@@ -33,7 +33,7 @@
     <tr>
       <td class="small hide-sm" style="white-space:nowrap">{{ t.trip_date }}</td>
       <td class="td-trip"><b style="font-weight:600">{{ t.origin|short }} → {{ t.destination|short }}</b>
-        <div class="sub2">{{ t.vehicle_name }}{% if t.purpose %} · {{ t.purpose }}{% endif %}{% if t.id in edited %} · edited{% endif %}{% if clips.get(t.id) %} · 📎 {{ clips[t.id] }} receipt{{ "s" if clips[t.id] > 1 }}{% endif %}</div></td>
+        <div class="sub2">{{ t.vehicle_name }}{% if t.purpose %} · {{ t.purpose }}{% endif %}{% if t.id in edited %} · edited{% endif %}{% if clips.get(t.id) %} · 📎 {{ clips[t.id] }} receipt{{ "s" if clips[t.id] > 1 }}{% endif %}{% if t.id in incident_trips %} · <a href="{{ url_for('edit_trip', trip_id=t.id) }}#incidents" style="color:var(--bad)">⚠ incident</a>{% endif %}</div></td>
       <td class="hide-sm"><span class="pill {{ t.kind }}">{{ t.kind }}</span></td>
       <td class="num hide-sm">{{ t.miles|mi }}<div class="sub2">{{ sources.get(t.miles_source, t.miles_source) }}</div></td>
       <td class="td-meta meta-cell">{{ t.trip_date[5:].replace("-", "/") }} <span class="pill {{ t.kind }}" style="height:18px;font-size:0.66rem">{{ t.kind }}</span> {{ t.miles|mi }} mi</td>

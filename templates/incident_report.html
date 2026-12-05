@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Incident report · {{ i.occurred_on }} · {{ org.legal_name or org.name }}</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font: 13px/1.5 system-ui, -apple-system, sans-serif; color: #111; margin: 0 auto; padding: 1.5rem; max-width: 820px; }
+    .bar { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; background: #f4f4f4; border-radius: 12px; padding: 0.7rem 0.9rem; margin-bottom: 1.4rem; }
+    .bar a, .bar button { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid #ccc; background: #fff; color: #111; text-decoration: none; cursor: pointer; }
+    .bar button { background: #111; color: #fff; border-color: #111; }
+    .bar .note { color: #666; font-size: 12px; flex-basis: 100%; }
+    h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: #444; margin: 1.4rem 0 0.4rem; border-bottom: 1px solid #ddd; padding-bottom: 0.2rem; page-break-after: avoid; }
+    .meta { color: #444; margin: 0.25rem 0 0; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 4px 6px 4px 0; vertical-align: top; } td.k { width: 34%; color: #555; }
+    .box { border: 1.5px solid #111; border-radius: 8px; padding: 0.7rem 0.9rem; margin-top: 0.6rem; }
+    .text { white-space: pre-wrap; }
+    .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.6rem; }
+    .photos img { width: 100%; height: 150px; object-fit: cover; border: 1px solid #ccc; border-radius: 6px; }
+    .photos .doc { display: grid; place-items: center; height: 150px; border: 1px solid #ccc; border-radius: 6px; color: #555; }
+    .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2.4rem; }
+    .sig div { border-top: 1px solid #333; padding-top: 0.3rem; color: #444; }
+    .small { font-size: 12px; color: #555; }
+    @media print { .bar { display: none; } body { padding: 0.35in; max-width: none; } .photos img { height: 130px; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <a href="{{ url_for('incident_detail', incident_id=i.id) }}">← Back</a>
+    <button type="button" onclick="window.print()">Print / Save as PDF</button>
+    <span class="note">For your insurer, the other driver's insurer, or workers' comp. Records only, not legal or insurance advice (this bar doesn't print). <a href="{{ url_for('legal') }}" style="border:0;padding:0;background:none;text-decoration:underline">Disclaimer</a></span>
+  </div>
+
+  <h1>Vehicle incident report</h1>
+  <div class="meta">{{ org.legal_name or org.name }}{% if org.address %} · {{ org.address }}{% endif %} · prepared {{ printed }}</div>
+
+  <h2>Incident</h2>
+  <table>
+    <tr><td class="k">Date and time</td><td>{{ i.occurred_on }}{% if i.occurred_time %} at about {{ i.occurred_time }}{% endif %}</td></tr>
+    <tr><td class="k">Location</td><td>{{ i.location or "not given" }}</td></tr>
+    <tr><td class="k">Driver</td><td>{{ driver_name ~ " · " if driver_name }}{{ i.driver }}</td></tr>
+    <tr><td class="k">Vehicle</td><td>{{ i.vehicle_name or "not given" }}{% if i.vehicle_make %} · {{ i.vehicle_year }} {{ i.vehicle_make }} {{ i.vehicle_model }}{% endif %}{% if i.vehicle_vin %} · VIN {{ i.vehicle_vin }}{% endif %}{% if i.vehicle_plate %} · plate {{ i.vehicle_plate }}{% endif %}</td></tr>
+    <tr><td class="k">Injuries</td><td class="text">{{ i.injuries or "None reported" }}</td></tr>
+  </table>
+  <div class="box"><b>What happened</b><div class="text">{{ i.description }}</div></div>
+
+  {% if t %}
+  <h2>Business use: the trip log record</h2>
+  <table>
+    <tr><td class="k">Trip</td><td>{{ t.origin }} → {{ t.destination }}</td></tr>
+    <tr><td class="k">Date</td><td>{{ t.trip_date }}</td></tr>
+    <tr><td class="k">Type</td><td>{{ t.kind }}{% if t.purpose %}, purpose: {{ t.purpose }}{% endif %}</td></tr>
+    <tr><td class="k">Miles</td><td>{{ (t.miles if t.status == 'completed' else t.route_miles)|mi }}{% if t.miles_source == "odometer" and t.start_odometer %} (odometer {{ "{:,}".format(t.start_odometer) }} → {{ "{:,}".format(t.end_odometer) }}){% endif %}</td></tr>
+    <tr><td class="k">Logged</td><td>{{ t.created_at[:16].replace("T", " ") }} UTC by {{ t.driver }}{% if history %}; changed {{ history|length }} time{{ "s" if history|length != 1 }} since, with earlier versions kept{% endif %}</td></tr>
+  </table>
+  <p class="small">This entry was recorded in {{ app_name }}'s mileage log, which timestamps each trip when it's logged and keeps earlier versions of any edit.</p>
+  {% endif %}
+
+  <h2>Police</h2>
+  <table>
+    <tr><td class="k">Department</td><td>{{ i.police_department or "not given" }}</td></tr>
+    <tr><td class="k">Report number</td><td>{{ i.police_report or "not given" }}</td></tr>
+  </table>
+
+  <h2>Other party</h2>
+  {% if i.other_name or i.other_insurer or i.other_plate %}
+  <table>
+    <tr><td class="k">Name</td><td>{{ i.other_name or "not given" }}</td></tr>
+    <tr><td class="k">Phone</td><td>{{ i.other_phone or "not given" }}</td></tr>
+    <tr><td class="k">Insurance</td><td>{{ i.other_insurer or "not given" }}{% if i.other_policy %}, policy {{ i.other_policy }}{% endif %}</td></tr>
+    <tr><td class="k">Vehicle</td><td>{{ i.other_vehicle or "not given" }}{% if i.other_plate %}, plate {{ i.other_plate }}{% endif %}</td></tr>
+  </table>
+  {% else %}<p>No other vehicle recorded.</p>{% endif %}
+  {% if i.witnesses %}<div class="box"><b>Witnesses</b><div class="text">{{ i.witnesses }}</div></div>{% endif %}
+
+  <h2>Damage and claim</h2>
+  <table>
+    <tr><td class="k">Damage</td><td class="text">{{ i.damage or "not described" }}</td></tr>
+    <tr><td class="k">Estimated repair cost</td><td>{{ (i.estimate_cents / 100)|money if i.estimate_cents else "not given" }}</td></tr>
+    <tr><td class="k">Insurer and claim</td><td>{{ i.insurer or "not given" }}{% if i.claim_number %}, claim {{ i.claim_number }}{% endif %} · {{ statuses[i.status] }}</td></tr>
+  </table>
+
+  {% if photos %}
+  <h2>Photos ({{ photos|length }})</h2>
+  <div class="photos">
+    {% for a in photos %}
+      {% if a.content_type.startswith("image/") and a.content_type != "image/heic" %}<img src="{{ url_for('file_view', att_id=a.id) }}" alt="Incident photo {{ loop.index }}">
+      {% else %}<div class="doc">{{ "PDF" if a.content_type == "application/pdf" else "Photo" }} {{ loop.index }} (in the export)</div>{% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="sig"><div>Driver signature and date</div><div>Owner / manager signature and date</div></div>
+</body>
+</html>

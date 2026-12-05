@@ -185,7 +185,7 @@ def load_signed_in_user():
 # the next visitor (or spend the server's AI credit) are read-only there.
 DEMO_READONLY = {"approve_driver", "decline_driver", "revoke_invite", "remove_member", "restore_member",
                  "reset_member", "stop_recurring", "file_delete", "new_join_code", "generate_ai_report",
-                 "save_letter_details", "delete_account"}
+                 "save_letter_details", "delete_account", "delete_incident"}
 
 
 @app.before_request
@@ -1046,7 +1046,8 @@ def edit_trip(trip_id):
         if errors:
             return render_template("trip_form.html", vehicles=vs, form=request.form, errors=errors,
                                    trip=t, history=db.trip_history(trip_id), last_odo={},
-                                   receipts=db.attachments_for(org_id(), trip_id=trip_id)), 400
+                                   receipts=db.attachments_for(org_id(), trip_id=trip_id, kind="receipt"),
+                                   trip_incidents=[x for x in db.incidents(org_id()) if x["trip_id"] == trip_id]), 400
         data.pop("status")
         if data.get("miles_source") != "odometer":
             data.update(start_odometer=None, end_odometer=None)
@@ -1057,7 +1058,8 @@ def edit_trip(trip_id):
     form["tolls_parking"] = f"{t['tolls_parking_cents'] / 100:.2f}" if t["tolls_parking_cents"] else ""
     return render_template("trip_form.html", vehicles=vs, form=form, errors=[], trip=t,
                            history=db.trip_history(trip_id), last_odo={},
-                           receipts=db.attachments_for(org_id(), trip_id=trip_id))
+                           receipts=db.attachments_for(org_id(), trip_id=trip_id, kind="receipt"),
+                           trip_incidents=[x for x in db.incidents(org_id()) if x["trip_id"] == trip_id])
 
 
 @app.post("/trips/<int:trip_id>/delete")
@@ -1077,6 +1079,7 @@ def trip_list():
     vid = int(vid) if vid.isdigit() else None
     rows = _with_value(db.trips(org_id(), year=year, vehicle_id=vid, driver=my_driver()))
     return render_template("trips.html", trips=rows, year=year, vehicle_id=vid, clips=db.attachment_counts(org_id()),
+                           incident_trips=db.incident_trip_ids(org_id()),
                            vehicles=db.vehicles(org_id(), include_inactive=True),
                            edited=db.edited_trip_ids(org_id(), year),
                            total_value=sum(t["value"] or 0 for t in rows),
@@ -1702,10 +1705,15 @@ def add_receipt(trip_id):
 
 def _my_attachment(att_id: int):
     a = db.attachment(org_id(), att_id) or abort(404)
-    if my_driver():  # drivers reach only receipts on their own trips
-        t = db.trip(org_id(), a["trip_id"]) if a["trip_id"] else None
-        if not t or t["driver"] != my_driver():
-            abort(404)
+    if my_driver():  # drivers reach only photos on their own trips and incidents
+        if a["incident_id"]:
+            i = db.incident(org_id(), a["incident_id"])
+            if not i or i["driver"] != my_driver():
+                abort(404)
+        else:
+            t = db.trip(org_id(), a["trip_id"]) if a["trip_id"] else None
+            if not t or t["driver"] != my_driver():
+                abort(404)
     return a
 
 
@@ -1730,6 +1738,131 @@ def file_delete(att_id):
     flash("Photo removed.")
     back = request.form.get("back", "")
     return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("dashboard"))
+
+
+# ---------- incidents: an accident on a trip, ready for the insurer ----------
+
+def _my_incident(incident_id: int):
+    i = db.incident(org_id(), incident_id) or abort(404)
+    if my_driver() and i["driver"] != my_driver():
+        abort(404)
+    return i
+
+
+def _incident_from_form(errors: list) -> dict:
+    f = request.form
+    text = lambda k, n=300: f.get(k, "").strip()[:n]
+    data = {k: text(k) for k in ("occurred_time", "police_department", "police_report", "other_name", "other_phone",
+                                 "other_insurer", "other_policy", "other_vehicle", "other_plate", "insurer",
+                                 "claim_number")}
+    data.update(location=text("location", 400), description=text("description", 4000),
+                injuries=text("injuries", 2000), witnesses=text("witnesses", 2000), damage=text("damage", 2000))
+    try:
+        data["occurred_on"] = date.fromisoformat(f.get("occurred_on", "")).isoformat()
+        if data["occurred_on"] > date.today().isoformat():
+            errors.append("The date can't be in the future.")
+    except ValueError:
+        errors.append("Pick the date it happened.")
+    if len(data["description"]) < 5:
+        errors.append("Describe what happened, in a sentence or two.")
+    est = _float(f.get("estimate"), "Estimated repair cost", errors)
+    data["estimate_cents"] = round(est * 100) if est and est > 0 else 0
+    data["status"] = f.get("status") if f.get("status") in db.INCIDENT_STATUSES else "open"
+    vid = _int(f.get("vehicle_id"), "Vehicle", errors, required=False)
+    data["vehicle_id"] = vid if vid and db.vehicle(org_id(), vid) else None
+    return data
+
+
+def _save_incident_photos(incident_id: int, t=None) -> int:
+    n = 0
+    for f in request.files.getlist("photos")[:10]:
+        if not f or not f.filename:
+            continue
+        data = f.read(MAX_UPLOAD + 1)
+        ctype = _sniff(data) if len(data) <= MAX_UPLOAD else None
+        if not ctype:
+            flash(f"Skipped {f.filename[:40]}: photos (JPEG, PNG, WebP, HEIC) or PDFs up to 8 MB only.")
+            continue
+        db.add_attachment(org_id(), "incident", ctype, data, auth.current_user(), incident_id=incident_id,
+                          trip_id=t["id"] if t else None, label="Incident photo")
+        n += 1
+    return n
+
+
+@app.route("/trips/<int:trip_id>/incident", methods=["GET", "POST"])
+@auth.login_required
+def new_incident(trip_id):
+    t = my_trip(trip_id)
+    vs = db.vehicles(org_id(), include_inactive=True)
+    errors: list[str] = []
+    if request.method == "POST":
+        data = _incident_from_form(errors)
+        if not errors:
+            data.update(trip_id=t["id"], driver=t["driver"], vehicle_id=data["vehicle_id"] or t["vehicle_id"])
+            iid = db.add_incident(org_id(), data, auth.current_user())
+            n = _save_incident_photos(iid, t)
+            flash("Incident saved" + (f" with {n} photo{'s' if n != 1 else ''}" if n else "") +
+                  ". Print the report for your insurer when you're ready.")
+            return redirect(url_for("incident_detail", incident_id=iid))
+        form = request.form
+    else:
+        form = {"occurred_on": t["trip_date"], "vehicle_id": t["vehicle_id"], "status": "open",
+                "location": f"Between {short_place(t['origin'])} and {short_place(t['destination'])}"}
+    return render_template("incident_form.html", form=form, errors=errors, trip=t, vehicles=vs, incident=None,
+                           statuses=db.INCIDENT_STATUSES), (400 if errors else 200)
+
+
+@app.route("/incidents/<int:incident_id>", methods=["GET", "POST"])
+@auth.login_required
+def incident_detail(incident_id):
+    i = _my_incident(incident_id)
+    t = db.trip(org_id(), i["trip_id"]) if i["trip_id"] else None
+    errors: list[str] = []
+    if request.method == "POST":
+        if request.form.get("section") == "photos":
+            n = _save_incident_photos(i["id"], t)
+            if n:
+                flash(f"Added {n} photo{'s' if n != 1 else ''}.")
+            return redirect(url_for("incident_detail", incident_id=i["id"]) + "#photos")
+        data = _incident_from_form(errors)
+        if not errors:
+            db.update_incident(org_id(), i["id"], data)
+            flash("Incident updated.")
+            return redirect(url_for("incident_detail", incident_id=i["id"]))
+        form = request.form
+    else:
+        form = dict(i, estimate=f"{i['estimate_cents'] / 100:.2f}" if i["estimate_cents"] else "")
+    return render_template("incident_form.html", form=form, errors=errors, trip=t, incident=i,
+                           vehicles=db.vehicles(org_id(), include_inactive=True), statuses=db.INCIDENT_STATUSES,
+                           photos=db.attachments_for(org_id(), incident_id=i["id"])), (400 if errors else 200)
+
+
+@app.post("/incidents/<int:incident_id>/delete")
+@auth.owner_required
+def delete_incident(incident_id):
+    i = _my_incident(incident_id)
+    db.delete_incident(org_id(), i["id"])
+    flash("Incident and its photos deleted.")
+    return redirect(url_for("incident_list"))
+
+
+@app.get("/incidents")
+@auth.login_required
+def incident_list():
+    return render_template("incidents.html", incidents=db.incidents(org_id(), my_driver()),
+                           statuses=db.INCIDENT_STATUSES)
+
+
+@app.get("/incidents/<int:incident_id>/report")
+@auth.login_required
+def incident_report(incident_id):
+    i = _my_incident(incident_id)
+    t = db.trip(org_id(), i["trip_id"]) if i["trip_id"] else None
+    names = {u["email"]: u["name"] for u in db.org_users(org_id())}
+    return render_template("incident_report.html", i=i, t=t, org=db.org(org_id()), statuses=db.INCIDENT_STATUSES,
+                           driver_name=names.get(i["driver"], ""), printed=date.today().isoformat(),
+                           photos=db.attachments_for(org_id(), incident_id=i["id"]),
+                           history=db.trip_history(t["id"]) if t else [])
 
 
 # ---------- reimbursement statements (per driver, per month) ----------
@@ -1812,6 +1945,11 @@ def export_data():
             for y in db.q("SELECT * FROM vehicle_years WHERE vehicle_id = ? ORDER BY year", (v["id"],)):
                 odo.append([v["name"], y["year"], y["start_odometer"], y["end_odometer"]])
         z.writestr("odometer_readings.csv", _csv_bytes(["vehicle", "year", "jan_1", "dec_31"], odo))
+        icols = ["id", "trip_id", "driver", "occurred_on", "occurred_time", "location", "description", "injuries",
+                 "police_department", "police_report", "other_name", "other_phone", "other_insurer", "other_policy",
+                 "other_vehicle", "other_plate", "witnesses", "damage", "estimate_cents", "insurer", "claim_number",
+                 "status", "created_at"]
+        z.writestr("incidents.csv", _csv_bytes(icols, ([i[c] for c in icols] for i in db.incidents(org_id()))))
         z.writestr("team.csv", _csv_bytes(["email", "name", "role", "removed", "created_at", "last_login_at"],
                                           ([u["email"], u["name"], u["role"], u["disabled"], u["created_at"],
                                             u["last_login_at"]] for u in db.org_users(org_id()))))

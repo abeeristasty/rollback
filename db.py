@@ -144,6 +144,36 @@ CREATE TABLE IF NOT EXISTS recurring (
     created_at   TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS incidents (
+    id              {PK},
+    org_id          BIGINT NOT NULL REFERENCES orgs(id),
+    trip_id         BIGINT,
+    vehicle_id      BIGINT,
+    driver          TEXT NOT NULL,
+    occurred_on     TEXT NOT NULL,
+    occurred_time   TEXT NOT NULL DEFAULT '',
+    location        TEXT NOT NULL DEFAULT '',
+    description     TEXT NOT NULL DEFAULT '',
+    injuries        TEXT NOT NULL DEFAULT '',
+    police_department TEXT NOT NULL DEFAULT '',
+    police_report   TEXT NOT NULL DEFAULT '',
+    other_name      TEXT NOT NULL DEFAULT '',
+    other_phone     TEXT NOT NULL DEFAULT '',
+    other_insurer   TEXT NOT NULL DEFAULT '',
+    other_policy    TEXT NOT NULL DEFAULT '',
+    other_vehicle   TEXT NOT NULL DEFAULT '',
+    other_plate     TEXT NOT NULL DEFAULT '',
+    witnesses       TEXT NOT NULL DEFAULT '',
+    damage          TEXT NOT NULL DEFAULT '',
+    estimate_cents  INTEGER NOT NULL DEFAULT 0,
+    insurer         TEXT NOT NULL DEFAULT '',
+    claim_number    TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'open',
+    created_by      TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS attachments (
     id           {PK},
     org_id       BIGINT NOT NULL REFERENCES orgs(id),
@@ -152,6 +182,7 @@ CREATE TABLE IF NOT EXISTS attachments (
     year         INTEGER,
     kind         TEXT NOT NULL,
     label        TEXT NOT NULL DEFAULT '',
+    incident_id  BIGINT,
     content_type TEXT NOT NULL,
     size         INTEGER NOT NULL,
     data         {BLOB} NOT NULL,
@@ -261,6 +292,7 @@ def _migrate(conn) -> None:
         ("trips", "recurring_id", "BIGINT"),
         ("users", "approved", "INTEGER NOT NULL DEFAULT 1"),   # drivers who signed up with a code wait at 0
         ("orgs", "join_code", "TEXT"),
+        ("attachments", "incident_id", "BIGINT"),
     ]:
         if not _has_column(conn, table, column):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
@@ -567,10 +599,11 @@ def recurring_dates_made(rule_id: int) -> set[str]:
 
 def add_attachment(org_id: int, kind: str, content_type: str, data: bytes, created_by: str,
                    trip_id: int | None = None, vehicle_id: int | None = None, year: int | None = None,
-                   label: str = "") -> int:
-    return insert("INSERT INTO attachments(org_id, trip_id, vehicle_id, year, kind, label, content_type, size, data, "
-                  "created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                  (org_id, trip_id, vehicle_id, year, kind, label, content_type, len(data), data, created_by, now()))
+                   label: str = "", incident_id: int | None = None) -> int:
+    return insert("INSERT INTO attachments(org_id, trip_id, vehicle_id, year, kind, label, incident_id, content_type, "
+                  "size, data, created_by, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (org_id, trip_id, vehicle_id, year, kind, label, incident_id, content_type, len(data), data,
+                   created_by, now()))
 
 
 def attachment(org_id: int, att_id: int):
@@ -578,11 +611,12 @@ def attachment(org_id: int, att_id: int):
 
 
 def attachments_for(org_id: int, trip_id: int | None = None, vehicle_id: int | None = None,
-                    year: int | None = None):
-    sql = "SELECT id, trip_id, vehicle_id, year, kind, label, content_type, size, created_by, created_at " \
+                    year: int | None = None, incident_id: int | None = None, kind: str | None = None):
+    sql = "SELECT id, trip_id, vehicle_id, year, kind, label, incident_id, content_type, size, created_by, created_at " \
           "FROM attachments WHERE org_id = ?"
     args: list = [org_id]
-    for col, val in (("trip_id", trip_id), ("vehicle_id", vehicle_id), ("year", year)):
+    for col, val in (("trip_id", trip_id), ("vehicle_id", vehicle_id), ("year", year), ("incident_id", incident_id),
+                     ("kind", kind)):
         if val is not None:
             sql += f" AND {col} = ?"
             args.append(val)
@@ -591,7 +625,53 @@ def attachments_for(org_id: int, trip_id: int | None = None, vehicle_id: int | N
 
 def attachment_counts(org_id: int) -> dict[int, int]:
     return {r["trip_id"]: r["n"] for r in q("SELECT trip_id, COUNT(*) AS n FROM attachments WHERE org_id = ? "
-                                            "AND trip_id IS NOT NULL GROUP BY trip_id", (org_id,))}
+                                            "AND trip_id IS NOT NULL AND kind = 'receipt' GROUP BY trip_id", (org_id,))}
+
+
+# ---------- incidents (accidents on a trip) ----------
+
+INCIDENT_FIELDS = ["trip_id", "vehicle_id", "driver", "occurred_on", "occurred_time", "location", "description",
+                   "injuries", "police_department", "police_report", "other_name", "other_phone", "other_insurer",
+                   "other_policy", "other_vehicle", "other_plate", "witnesses", "damage", "estimate_cents",
+                   "insurer", "claim_number", "status"]
+INCIDENT_STATUSES = {"open": "Claim not filed yet", "filed": "Claim filed", "paid": "Paid", "closed": "Closed"}
+
+
+def add_incident(org_id: int, data: dict, created_by: str) -> int:
+    ts = now()
+    vals = [data.get(c) if data.get(c) is not None else ("" if c not in ("trip_id", "vehicle_id", "estimate_cents")
+                                                         else (0 if c == "estimate_cents" else None))
+            for c in INCIDENT_FIELDS]
+    return insert(f"INSERT INTO incidents(org_id, {', '.join(INCIDENT_FIELDS)}, created_by, created_at, updated_at) "
+                  f"VALUES(?, {', '.join('?' * len(INCIDENT_FIELDS))}, ?, ?, ?)", (org_id, *vals, created_by, ts, ts))
+
+
+def update_incident(org_id: int, incident_id: int, data: dict) -> None:
+    cols = [c for c in INCIDENT_FIELDS if c in data and c not in ("trip_id", "driver")]
+    run(f"UPDATE incidents SET {', '.join(c + ' = ?' for c in cols)}, updated_at = ? WHERE id = ? AND org_id = ?",
+        (*[data[c] for c in cols], now(), incident_id, org_id))
+
+
+def incident(org_id: int, incident_id: int):
+    return q("SELECT i.*, v.name AS vehicle_name, v.vin AS vehicle_vin, v.plate AS vehicle_plate, "
+             "v.make AS vehicle_make, v.model AS vehicle_model, v.model_year AS vehicle_year "
+             "FROM incidents i LEFT JOIN vehicles v ON v.id = i.vehicle_id "
+             "WHERE i.id = ? AND i.org_id = ?", (incident_id, org_id), one=True)
+
+
+def incidents(org_id: int, driver: str | None = None):
+    return q("SELECT i.*, v.name AS vehicle_name FROM incidents i LEFT JOIN vehicles v ON v.id = i.vehicle_id "
+             "WHERE i.org_id = ?" + (" AND i.driver = ?" if driver else "") + " ORDER BY i.occurred_on DESC, i.id DESC",
+             (org_id, driver) if driver else (org_id,))
+
+
+def incident_trip_ids(org_id: int) -> set[int]:
+    return {r["trip_id"] for r in q("SELECT trip_id FROM incidents WHERE org_id = ? AND trip_id IS NOT NULL", (org_id,))}
+
+
+def delete_incident(org_id: int, incident_id: int) -> None:
+    run("DELETE FROM attachments WHERE org_id = ? AND incident_id = ?", (org_id, incident_id))
+    run("DELETE FROM incidents WHERE id = ? AND org_id = ?", (incident_id, org_id))
 
 
 def delete_attachment(org_id: int, att_id: int) -> None:
@@ -612,6 +692,7 @@ def delete_org(org_id: int) -> None:
     vehicle_ids = "SELECT id FROM vehicles WHERE org_id = ?"
     for sql in [f"DELETE FROM trip_history WHERE trip_id IN ({trip_ids})",
                 "DELETE FROM attachments WHERE org_id = ?",
+                "DELETE FROM incidents WHERE org_id = ?",
                 "DELETE FROM trips WHERE org_id = ?",
                 "DELETE FROM recurring WHERE org_id = ?",
                 f"DELETE FROM vehicle_years WHERE vehicle_id IN ({vehicle_ids})",
