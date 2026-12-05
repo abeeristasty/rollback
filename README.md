@@ -99,3 +99,25 @@ driving distance by the OSRM demo server, VIN decoding by NHTSA vPIC. All free a
 server calls them and follows their usage rules (Nominatim about one request a second and never
 as-you-type, caching everywhere). For heavy use, point `PHOTON_URL` / `NOMINATIM_URL` / `OSRM_URL`
 at your own instances.
+
+## iPhone app (`ios/`)
+
+A native shell around the live site (`WKWebView`), so it always runs the latest web version. It adds
+what a bare web view lacks: printing for reports and statements, a share sheet for CSV/ZIP exports,
+camera and location prompts, pull to refresh, swipe back, a native offline screen, and the site's
+offline Home (the app is limited to Rollback's own domain, which iOS requires for service workers).
+
+```bash
+brew install xcodegen
+cd ios && xcodegen generate
+xcodebuild -project Rollback.xcodeproj -scheme Rollback -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath build/Rollback.xcarchive \
+  DEVELOPMENT_TEAM=<your team id> -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/Rollback.xcarchive \
+  -exportOptionsPlist ExportOptions.plist -exportPath build/ipa -allowProvisioningUpdates
+```
+
+With a free Apple account the .ipa installs only on your registered devices and expires after 7
+days; the paid Developer Program ($99/year) gives a year, more devices, TestFlight and the App
+Store. A web-view app may need more native features to pass App Store review.
+
