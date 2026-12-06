@@ -142,8 +142,11 @@
   const $ = id => document.getElementById(id);
   const start = {{ start|tojson }};
   const map = L.map("map", { zoomControl: true }).setView(start ? [start.lat, start.lng] : [40.7959, -74.3149], 11);
+  // The site sends Referrer-Policy: same-origin, which strips the Referer that
+  // OpenStreetMap's tile servers require (otherwise they serve "403 Access blocked" tiles).
+  // Send just our origin with tile requests.
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(map);
   const icon = cls => L.divIcon({ className: "", html: `<div class="pin ${cls}"></div>`, iconSize: [22, 22], iconAnchor: cls === "to" ? [11, 22] : [9, 9] });
 
